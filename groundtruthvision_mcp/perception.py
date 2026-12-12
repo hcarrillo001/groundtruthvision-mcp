@@ -53,6 +53,21 @@ class Verifier(Protocol):
     def verify(self, frame: str, query: str, ref=None) -> Verdict: ...
 
 
+_LINKS = {"with", "without", "wearing", "in", "on", "holding", "near", "next", "under",
+          "behind", "beside", "by", "at", "that", "who", "which", "of", "and", "or", "having"}
+
+
+def object_noun(query: str) -> str:
+    """The object type a detector should box: the last word before any
+    "with / wearing / on ..." part. "blue backpack" -> "backpack",
+    "person wearing glasses" -> "person", "backpack on the couch" -> "backpack"."""
+    words = re.findall(r"[A-Za-z][A-Za-z-]*", query.lower())
+    for i, w in enumerate(words):
+        if w in _LINKS and i > 0:
+            return words[i - 1]
+    return words[-1] if words else "object"
+
+
 def _words(text: str):
     return set(re.findall(r"[a-z]+", text.lower()))
 
@@ -113,7 +128,7 @@ class WholeFrameDetector:
     def detect(self, drone, query: str) -> List[Detection]:
         if not drone.state.flying:
             return []
-        noun = query.strip().split()[-1] if query.strip() else "object"
+        noun = object_noun(query)
         return [Detection(noun, 0.5, 0.0, self.distance_cm, drone.capture("candidate"))]
 
 

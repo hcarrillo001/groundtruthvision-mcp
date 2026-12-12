@@ -121,7 +121,8 @@ class Bench:
             return {"boxes": [], "note": "Live boxes need the YOLO detector."}
         import io
         from PIL import Image
-        nouns = [t.strip().split()[-1] for t in targets if t.strip()]
+        from .perception import object_noun
+        nouns = [object_noun(t) for t in targets if t.strip()]
         t0 = time.perf_counter()
         det = self.detector("yolo")
         with self._det_lock:

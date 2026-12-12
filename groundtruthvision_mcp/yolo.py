@@ -12,7 +12,7 @@ from __future__ import annotations
 import math
 import os
 
-from .perception import Detection
+from .perception import Detection, object_noun
 
 FOV = 82.0                                   # Tello horizontal field of view
 TYPICAL_HEIGHT_CM = float(os.environ.get("DRONE_TARGET_HEIGHT_CM", "45"))
@@ -27,7 +27,7 @@ class YoloWorldDetector:
 
     def detect(self, drone, query: str):
         # YOLO-World is told the object type; the verifier checks the details
-        noun = query.strip().split()[-1] if query.strip() else query
+        noun = object_noun(query)
         if self._classes != [noun]:
             self.model.set_classes([noun])
             self._classes = [noun]

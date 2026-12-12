@@ -127,3 +127,12 @@ def test_old_frames_are_pruned(tmp_path, monkeypatch):
     names = sorted(f.name for f in (tmp_path / "frames").iterdir())
     assert len([n for n in names if "-crop-" not in n]) == 3
     assert all(n.startswith(("00003", "00004", "00005")) for n in names)
+
+
+def test_object_noun():
+    from groundtruthvision_mcp.perception import object_noun
+    assert object_noun("blue backpack") == "backpack"
+    assert object_noun("person wearing glasses") == "person"
+    assert object_noun("Person without glasses") == "person"
+    assert object_noun("backpack on the couch") == "backpack"
+    assert object_noun("red cup") == "cup"
