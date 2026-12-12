@@ -1,6 +1,7 @@
 mcp>=1.2.0,<2
 pillow
 pytest
+truststore      # trust the OS certificate store (macOS keychain) for downloads
 # camera mode (webcam or video): opencv-python
 # real drone only:
 # djitellopy

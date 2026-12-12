@@ -8,6 +8,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from groundtruthvision_mcp import use_system_certificates  # noqa: E402
 from groundtruthvision_mcp.server import main  # noqa: E402
+
+use_system_certificates()
 
 main()

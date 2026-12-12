@@ -14,7 +14,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from groundtruthvision_mcp import use_system_certificates  # noqa: E402
 from groundtruthvision_mcp.oversight import serve  # noqa: E402
+
+use_system_certificates()
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="Oversight: GroundTruthVision camera check")

@@ -22,6 +22,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 
 def main():
+    from groundtruthvision_mcp import use_system_certificates
+    use_system_certificates()
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("target", help='what to look for, e.g. "blue backpack"')
     ap.add_argument("--source", default=os.environ.get("DRONE_CAMERA", "0"),
