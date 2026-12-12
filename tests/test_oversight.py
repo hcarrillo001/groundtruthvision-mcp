@@ -1,4 +1,4 @@
-"""Test bench: the checks behind the camera page, without a browser."""
+"""Oversight: the checks behind the camera page, without a browser."""
 import json
 import sys
 from pathlib import Path
@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from groundtruthvision_mcp.perception import Verdict        # noqa: E402
-from groundtruthvision_mcp.testbench import Bench           # noqa: E402
+from groundtruthvision_mcp.oversight import Bench           # noqa: E402
 
 PHOTO = (ROOT / "sim/photos/blue_backpack.png").read_bytes()
 

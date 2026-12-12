@@ -119,10 +119,10 @@ retriEVAL judges real images.
 
 ## Test on your computer's camera first
 
-### Test bench (live page)
+### Oversight (live page)
 
 ```bash
-python testbench.py            # open http://localhost:8765
+python oversight.py            # open http://localhost:8765
 ```
 
 A page with your camera, a list of targets (put the look-alike next to the
@@ -131,7 +131,7 @@ retriEVAL, a local Ollama model, or a cloud model. Click **Check this frame**
 or turn on **Auto**; each target gets confirmed or rejected with its score,
 the reason and how long the check took (that is how long the drone would have
 to hover). You can also check a photo file. Every check is appended to
-`runs/testbench/checks.jsonl`, so you can compare evaluators afterwards.
+`runs/oversight/checks.jsonl`, so you can compare evaluators afterwards.
 
 ### Whole mission on the camera
 
@@ -170,7 +170,7 @@ enough. It runs on the laptop: free, private, no rate limit.
 
 ```bash
 ollama pull qwen3-vl:4b            # the default, ~3.3 GB
-DRONE_VERIFIER=ollama python testbench.py
+DRONE_VERIFIER=ollama python oversight.py
 ```
 
 | Model | Size | Notes |

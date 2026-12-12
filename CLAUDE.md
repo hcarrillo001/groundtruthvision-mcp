@@ -14,7 +14,7 @@ the final mission report. The `SafetyGate` always has the last word on movement.
 - `retrieval.py`: MCP client to retriEVAL (`RetrievalVerifier`)
 - `drone.py`: `Drone` protocol, `SimDrone`, `World` (loaded from `sim/worlds/*.json`)
 - `camera.py`: `CameraDrone`, camera mode (`DRONE_DRIVER=camera`): webcam, video file or photo folder, nothing flies. `camera_test.py` runs a whole mission on it from the command line
-- `testbench.py` + `groundtruthvision_mcp/testbench.py`/`.html`: local web page (stdlib server, port 8765) with the browser's camera; checks listed targets live with a chosen evaluator, logs to `runs/testbench/checks.jsonl`
+- `oversight.py` + `groundtruthvision_mcp/oversight.py`/`.html` (Oversight): local web page (stdlib server, port 8765) with the browser's camera; checks listed targets live with a chosen evaluator, logs to `runs/oversight/checks.jsonl`
 - `tello.py`, `yolo.py`: real Tello driver and YOLO-World detector. **Untested, no hardware yet**
 - `flights.py`: saved missions in `runs/`
 - `tests/`: pytest, with `fake_retrieval_server.py` standing in for retriEVAL
@@ -49,7 +49,7 @@ Done:
 - Tello driver and YOLO-World detector written but never run.
 
 Not built yet:
-- **Next: run the test bench on the laptop** (`python testbench.py`) and compare
+- **Next: run Oversight on the laptop** (`python oversight.py`) and compare
   evaluators on blue vs black backpack: retriEVAL/Nemotron (cloud), Ollama
   small models (`qwen3-vl:4b` default, `qwen3-vl:2b`, `gemma3:4b`, `moondream`). Pick the hover
   evaluator from score separation and seconds. Then `camera_test.py` and `--detector yolo`.

@@ -1,14 +1,14 @@
-"""Test bench: a local web page that shows your computer's camera and runs the
+"""Oversight: a local web page that shows your computer's camera and runs the
 drone's checks on what it sees, live, before anything flies.
 
-    python testbench.py                 # then open http://localhost:8765
+    python oversight.py                 # then open http://localhost:8765
 
 For each frame it runs the same two tiers as a mission: the detector finds
 candidates (YOLO-World, or the whole frame), then the evaluator checks each
 target against them. List a target and its look-alike ("blue backpack",
 "black backpack") to see whether the evaluator tells them apart, and switch
 evaluators (retriEVAL, a local Ollama model, a cloud model) to compare score
-and speed. Every check is appended to runs/testbench/checks.jsonl.
+and speed. Every check is appended to runs/oversight/checks.jsonl.
 
 The camera is read by the browser, so it works with any webcam the browser can
 use and needs no OpenCV. Only stdlib: no web framework.
@@ -31,7 +31,7 @@ from .perception import (OllamaVerifier, OpenAIVisionVerifier, SimVerifier,
                          WholeFrameDetector)
 
 ROOT = Path(__file__).resolve().parent.parent
-PAGE = Path(__file__).resolve().parent / "testbench.html"
+PAGE = Path(__file__).resolve().parent / "oversight.html"
 
 
 class _Still:
@@ -50,7 +50,7 @@ class _Still:
 
 class Bench:
     def __init__(self, out_dir: str | Path | None = None):
-        self.out = Path(out_dir or Path(os.environ.get("DRONE_RUNS_DIR", ROOT / "runs")) / "testbench")
+        self.out = Path(out_dir or Path(os.environ.get("DRONE_RUNS_DIR", ROOT / "runs")) / "oversight")
         (self.out / "frames").mkdir(parents=True, exist_ok=True)
         self._verifiers: dict = {}
         self._detectors: dict = {}
@@ -255,7 +255,7 @@ def _handler(bench: Bench):
 def serve(host: str = "127.0.0.1", port: int = 8765, out_dir=None):
     bench = Bench(out_dir)
     httpd = ThreadingHTTPServer((host, port), _handler(bench))
-    print(f"GroundTruthVision test bench: http://localhost:{port}  (Ctrl+C to stop)")
+    print(f"Oversight (GroundTruthVision): http://localhost:{port}  (Ctrl+C to stop)")
     print(f"checks are logged to {bench.out / 'checks.jsonl'}")
     try:
         httpd.serve_forever()
