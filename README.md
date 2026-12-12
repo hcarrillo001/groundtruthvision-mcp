@@ -87,7 +87,7 @@ Landing and emergency stop are never refused.
 
 ```bash
 pip install -r requirements.txt
-python -m pytest -q                 # 33 tests, no drone, network or API key needed
+python -m pytest -q                 # 40 tests, no drone, network or API key needed
 python run.py                       # MCP over stdio
 ```
 
@@ -116,6 +116,36 @@ approach it, land, and report what you found."*
 The simulated room is `sim/worlds/living_room.json`. Its camera shows the
 pictures in `sim/photos`; replace them with photos of your own room and
 retriEVAL judges real images.
+
+## Test on your computer's camera first
+
+Camera mode runs the real mission (scan, hover-and-verify, approach, report)
+with nothing flying: the safety gate and flight log work as on the Tello, but
+every picture comes from your computer.
+
+```bash
+pip install opencv-python                              # webcam or video
+python camera_test.py "blue backpack"                  # built-in webcam (index 0)
+python camera_test.py "blue backpack" --source clip.mp4
+python camera_test.py "blue backpack" --source my_photos/
+```
+
+| Source | How it behaves |
+|---|---|
+| Webcam (`0`, `1`, ...) | Each look grabs a live frame. Hold the target and a look-alike in view while it scans |
+| Video file | Plays along the mission clock: each turn or move skips ahead by the time it would take |
+| Folder of photos | Name order; each turn or move goes to the next photo |
+
+The detector is YOLO-World if `ultralytics` is installed, otherwise
+`--detector frame`, which sends each whole frame to retriEVAL (slower, but no
+YOLO needed). Set the evaluator as below; the simulator's stand-in can't judge
+real pictures and says so.
+
+From Claude Desktop or Cursor, set `DRONE_DRIVER=camera` and `DRONE_CAMERA`
+(webcam index, video file or folder) in the server's `env`, plus
+`DRONE_DETECTOR=yolo` or `frame` if you want to choose. On a Mac, allow camera
+access for the app that runs the server (System Settings > Privacy & Security >
+Camera).
 
 ## The evaluator: retriEVAL
 

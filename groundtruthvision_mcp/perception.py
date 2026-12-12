@@ -97,6 +97,26 @@ class SimVerifier:
 
 
 # ---------------------------------------------------------------------------
+# Whole-frame detector: no object detector at all
+# ---------------------------------------------------------------------------
+
+class WholeFrameDetector:
+    """Treats the whole current frame as one candidate, so every look goes
+    straight to the verifier. For testing retriEVAL on real pictures without
+    installing YOLO. It knows no angle or distance: the candidate is straight
+    ahead at the approach stop distance, so approach() arrives at once."""
+
+    def __init__(self, distance_cm: float = 100):
+        self.distance_cm = distance_cm
+
+    def detect(self, drone, query: str) -> List[Detection]:
+        if not drone.state.flying:
+            return []
+        noun = query.strip().split()[-1] if query.strip() else "object"
+        return [Detection(noun, 0.5, 0.0, self.distance_cm, drone.capture("candidate"))]
+
+
+# ---------------------------------------------------------------------------
 # Real verifier: a local vision model through Ollama
 # ---------------------------------------------------------------------------
 

@@ -1,6 +1,7 @@
 mcp>=1.2.0,<2
 pillow
 pytest
+# camera mode (webcam or video): opencv-python
 # real drone only:
 # djitellopy
 # opencv-python

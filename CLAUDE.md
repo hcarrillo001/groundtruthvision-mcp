@@ -13,6 +13,7 @@ the final mission report. The `SafetyGate` always has the last word on movement.
 - `perception.py`: `Detector` / `Verifier` interfaces; `SimDetector`, `SimVerifier`, `OllamaVerifier`, `OpenAIVisionVerifier`
 - `retrieval.py`: MCP client to retriEVAL (`RetrievalVerifier`)
 - `drone.py`: `Drone` protocol, `SimDrone`, `World` (loaded from `sim/worlds/*.json`)
+- `camera.py`: `CameraDrone`, camera mode (`DRONE_DRIVER=camera`): webcam, video file or photo folder, nothing flies. `camera_test.py` runs a whole mission on it from the command line
 - `tello.py`, `yolo.py`: real Tello driver and YOLO-World detector. **Untested, no hardware yet**
 - `flights.py`: saved missions in `runs/`
 - `tests/`: pytest, with `fake_retrieval_server.py` standing in for retriEVAL
@@ -21,13 +22,13 @@ the final mission report. The `SafetyGate` always has the last word on movement.
 
 ```bash
 pip install -r requirements.txt
-python -m pytest -q        # 33 tests, no network or keys needed
+python -m pytest -q        # 40 tests, no network or keys needed
 python run.py              # MCP over stdio
 ```
 
 ## Key env vars
 
-`DRONE_DRIVER` (sim|tello), `DRONE_WORLD`, `DRONE_VERIFIER` (retrieval|sim|ollama|openai),
+`DRONE_DRIVER` (sim|camera|tello), `DRONE_CAMERA`, `DRONE_DETECTOR` (yolo|frame), `DRONE_WORLD`, `DRONE_VERIFIER` (retrieval|sim|ollama|openai),
 `RETRIEVAL_SERVER`, `RETRIEVAL_PYTHON`, `RETRIEVAL_JUDGE`, `TELLO_HOST`, `DRONE_RUNS_DIR`.
 The full list is in the `server.py` docstring and the README.
 
@@ -41,16 +42,14 @@ The full list is in the `server.py` docstring and the README.
 ## Status (as of 2026-12-12)
 
 Done:
-- Simulator end to end: scan, verify, approach, report, flight logs. All 33 tests pass.
+- Simulator end to end: scan, verify, approach, report, flight logs.
+- Camera mode: webcam / video / photo folder with `WholeFrameDetector` or YOLO. Folder and video are covered by tests (40 pass); the webcam itself and YOLO on real frames still need a run on the laptop.
 - retriEVAL integration (candidate checks, `check_claim`, `report_mission`).
 - Tello driver and YOLO-World detector written but never run.
 
 Not built yet:
-- **Testing on this computer with real images or video before flying.** The sim
-  camera only returns the fixed PNGs in `sim/photos`, picked by where the
-  simulated drone is facing. There is no webcam input, no video-file input and
-  no folder-of-photos input. YOLO is only wired up for `DRONE_DRIVER=tello`, so
-  the real detector has never run on a real image.
+- **Next: run camera mode on the laptop** (`python camera_test.py "blue backpack"`)
+  with retriEVAL as the evaluator, then try `--detector yolo`.
 - Railway relay (server on Railway, laptop bridge over a WebSocket).
 - Distance sensing on the Tello (`approach` uses a camera estimate).
 - Jev for fusing detections.

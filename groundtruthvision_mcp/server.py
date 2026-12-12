@@ -5,7 +5,13 @@ Run it:
   DRONE_DRIVER=tello python -m groundtruthvision_mcp.server
 
 Configuration (environment variables):
-  DRONE_DRIVER         "sim" (default) or "tello"
+  DRONE_DRIVER         "sim" (default), "camera" (your computer's camera, nothing
+                       flies) or "tello"
+  DRONE_CAMERA         camera mode's source: webcam index (default 0), a video
+                       file, or a folder of photos
+  DRONE_DETECTOR       camera/tello: "yolo" or "frame" (whole frame to the
+                       evaluator, no YOLO needed). Camera default: yolo if
+                       ultralytics is installed, else frame
   DRONE_WORLD          world file for the simulator (default sim/worlds/living_room.json)
   DRONE_VERIFIER       "retrieval" (default when retriEVAL is found: it scores
                        every candidate and the report, live), "sim", "ollama", "openai"
@@ -52,8 +58,14 @@ def _build(goal: str = "") -> Mission:
         half = float(os.environ.get("DRONE_BOX_CM", "400")) / 2
         box = FlightBox.around(0, 0, half, half)
         # a real detector (open-vocabulary YOLO) plugs in here once installed
-        from .yolo import YoloWorldDetector
-        detector = YoloWorldDetector()
+        detector = real_detector("yolo")
+    elif driver == "camera":
+        from .camera import CameraDrone
+        drone = CameraDrone(os.environ.get("DRONE_CAMERA", "0"),
+                            frames_dir=str(runs_dir() / "frames"))
+        half = float(os.environ.get("DRONE_BOX_CM", "400")) / 2
+        box = FlightBox.around(0, 0, half, half)
+        detector = real_detector()
     else:
         world = World.load(os.environ.get("DRONE_WORLD", str(ROOT / "sim/worlds/living_room.json")))
         drone = SimDrone(world)
@@ -70,6 +82,20 @@ def _build(goal: str = "") -> Mission:
         verifier = SimVerifier()
     runs = str(runs_dir())
     return Mission(drone, SafetyGate(box), detector, verifier, runs_dir=runs, goal=goal)
+
+
+def real_detector(default: str = ""):
+    """The tier-1 detector for real pictures: DRONE_DETECTOR, else `default`,
+    else YOLO-World when ultralytics is installed, else the whole frame."""
+    name = os.environ.get("DRONE_DETECTOR", "").lower() or default
+    if not name:
+        import importlib.util
+        name = "yolo" if importlib.util.find_spec("ultralytics") else "frame"
+    if name == "yolo":
+        from .yolo import YoloWorldDetector
+        return YoloWorldDetector()
+    from .perception import WholeFrameDetector
+    return WholeFrameDetector()
 
 
 _retrieval = None
@@ -109,12 +135,24 @@ def start_mission(goal: str) -> dict:
     global _mission
     if _mission is not None and _mission.drone.state.flying:
         return {"ok": False, "refused": "The drone is still flying. Land before starting a new mission."}
-    _mission = _build(goal)
-    return {"ok": True, "mission_id": _mission.id, "goal": goal,
+    if _mission is not None and hasattr(_mission.drone, "close"):
+        _mission.drone.close()           # let go of the webcam before reopening it
+        _mission = None
+    try:
+        _mission = _build(goal)
+    except (RuntimeError, ValueError) as e:
+        return {"ok": False, "error": str(e)}
+    out = {"ok": True, "mission_id": _mission.id, "goal": goal,
             "evaluator": evaluator_name(_mission),
             "status": _mission._status(),
             "how": "takeoff, then scan_for the target; it hovers and verifies each "
                    "candidate. approach a confirmed target, land, then report."}
+    if type(_mission.verifier).__name__ == "SimVerifier" and \
+            type(_mission.drone).__name__ != "SimDrone":
+        out["warning"] = ("The evaluator is the simulator's stand-in, which can't judge real "
+                          "pictures, so nothing will be confirmed. Set RETRIEVAL_SERVER, or "
+                          "DRONE_VERIFIER=ollama or openai.")
+    return out
 
 
 @mcp.tool()
