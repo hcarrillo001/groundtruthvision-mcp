@@ -6,173 +6,199 @@
 <title>GroundTruthVision test bench</title>
 <style>
   :root {
-    --bg: #f6f6f4; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e2e2dd;
-    --ok: #1f7a4d; --ok-bg: #e5f3ea; --no: #b3261e; --no-bg: #fbe9e7; --warn: #8a5a00;
-    --accent: #2f5bd3;
+    --bg: #f4f4f1; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e2e2dd;
+    --ok: #1f7a4d; --ok-bg: #e3f2e9; --no: #b3261e; --no-bg: #fbe8e6; --ask: #8a5a00;
+    --accent: #2f5bd3; --log-bg: #fbfbf9;
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #141413; --panel: #1e1e1c; --ink: #ecebe6; --muted: #9a9a93; --line: #33332f;
-            --ok: #5cc98d; --ok-bg: #1b3326; --no: #f08b80; --no-bg: #3a1f1c; --warn: #e0b04a;
-            --accent: #8aa8ff; }
+    :root { --bg: #121211; --panel: #1c1c1a; --ink: #ecebe6; --muted: #9a9a93; --line: #31312d;
+            --ok: #5cc98d; --ok-bg: #18301f; --no: #f08b80; --no-bg: #3a1e1b; --ask: #e0b04a;
+            --accent: #8aa8ff; --log-bg: #161615; }
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
+  html, body { height: 100%; }
   body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
-         background: var(--bg); color: var(--ink); }
-  header { padding: 14px 20px; border-bottom: 1px solid var(--line); display: flex;
-           align-items: baseline; gap: 12px; flex-wrap: wrap; }
-  header h1 { font-size: 17px; margin: 0; }
-  header span { color: var(--muted); }
-  main { display: grid; grid-template-columns: minmax(320px, 1.2fr) minmax(300px, 1fr);
-         gap: 16px; padding: 16px 20px; max-width: 1400px; margin: 0 auto; }
-  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
-  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
-  .panel h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em;
-              color: var(--muted); margin: 0 0 10px; font-weight: 600; }
-  .stage { position: relative; background: #000; border-radius: 8px; overflow: hidden;
-           aspect-ratio: 4 / 3; }
+         background: var(--bg); color: var(--ink); display: flex; flex-direction: column; }
+  header { padding: 10px 18px; border-bottom: 1px solid var(--line); display: flex;
+           align-items: center; gap: 14px; flex-wrap: wrap; background: var(--panel); }
+  header h1 { font-size: 16px; margin: 0; }
+  .live { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+  .live i { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .live.on i { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-bg); }
+  .live.on { color: var(--ok); }
+  header .sub { color: var(--muted); font-size: 13px; margin-left: auto; }
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(340px, 1fr);
+         gap: 14px; padding: 14px 18px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } .log { min-height: 360px; } }
+  .col { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  .panel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted);
+              margin: 0 0 8px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  .panel h2 .tools { margin-left: auto; display: flex; gap: 6px; text-transform: none; letter-spacing: 0; }
+
+  /* camera */
+  .stage { position: relative; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 4 / 3; }
   .stage video, .stage img { width: 100%; height: 100%; object-fit: contain; display: block; }
   .stage img { position: absolute; inset: 0; }
-  .stage .badge { position: absolute; left: 10px; top: 10px; background: rgba(0,0,0,.6);
-                  color: #fff; padding: 3px 8px; border-radius: 6px; font-size: 12px; }
-  .stage .empty { position: absolute; inset: 0; display: grid; place-items: center;
-                  color: #bbb; text-align: center; padding: 20px; }
-  .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; margin-top: 12px; }
+  .stage .empty { position: absolute; inset: 0; display: grid; place-items: center; color: #bbb;
+                  text-align: center; padding: 20px; }
+  .chips { position: absolute; left: 10px; top: 10px; right: 10px; display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { background: rgba(0,0,0,.66); color: #fff; padding: 4px 9px; border-radius: 6px; font-size: 13px;
+          display: inline-flex; gap: 6px; align-items: baseline; border: 1px solid transparent; }
+  .chip.ok { border-color: #5cc98d; } .chip.ok b { color: #7be0a6; }
+  .chip.no { border-color: #f08b80; } .chip.no b { color: #ffaaa0; }
+  .chip.ask b { color: #ffd27a; }
+  .chip small { opacity: .8; font-variant-numeric: tabular-nums; }
+  .status { position: absolute; left: 10px; bottom: 10px; background: rgba(0,0,0,.66); color: #fff;
+            padding: 3px 9px; border-radius: 6px; font-size: 12px; }
+
+  .controls { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 8px 10px; margin-top: 10px; }
+  @media (max-width: 1200px) { .controls { grid-template-columns: 1fr 1fr; } }
   .controls .wide { grid-column: 1 / -1; }
-  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 3px; }
   textarea, select, input[type=text], input[type=number] {
     width: 100%; font: inherit; color: var(--ink); background: var(--bg);
-    border: 1px solid var(--line); border-radius: 6px; padding: 7px 8px; }
-  textarea { min-height: 64px; resize: vertical; }
+    border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+  textarea { min-height: 58px; resize: vertical; }
   .buttons { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   button { font: inherit; border: 1px solid var(--line); background: var(--bg); color: var(--ink);
-           padding: 8px 14px; border-radius: 6px; cursor: pointer; }
+           padding: 7px 14px; border-radius: 6px; cursor: pointer; }
+  button.small { padding: 3px 9px; font-size: 12px; }
   button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button.stop { background: var(--no); border-color: var(--no); color: #fff; }
   button:disabled { opacity: .5; cursor: default; }
-  button.on { background: var(--ok-bg); border-color: var(--ok); color: var(--ok); }
   .hint { color: var(--muted); font-size: 12px; }
-  .error { color: var(--no); font-size: 13px; margin-top: 8px; min-height: 1em; white-space: pre-wrap; }
-  .targets { display: grid; gap: 10px; }
-  .target { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
-  .target.ok { border-color: var(--ok); background: var(--ok-bg); }
-  .target.no { border-color: var(--no); background: var(--no-bg); }
-  .target .row1 { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-  .target .name { font-weight: 600; }
-  .target .verdict { font-weight: 600; }
-  .target.ok .verdict { color: var(--ok); } .target.no .verdict { color: var(--no); }
-  .bar { height: 6px; background: var(--line); border-radius: 3px; margin: 8px 0 6px; position: relative; }
-  .bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--ink); }
-  .bar b { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--muted); }
-  .target .why { color: var(--muted); font-size: 13px; }
-  .target .stats { font-size: 12px; color: var(--muted); margin-top: 6px;
-                   font-variant-numeric: tabular-nums; }
-  table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th, td { text-align: left; padding: 6px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  th { color: var(--muted); font-weight: 600; font-size: 12px; }
-  td.num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
-  td img { width: 72px; border-radius: 4px; display: block; }
-  .yes { color: var(--ok); font-weight: 600; } .nope { color: var(--no); font-weight: 600; }
-  .history { grid-column: 1 / -1; }
-  .history .scroll { max-height: 420px; overflow: auto; }
+  .error { color: var(--no); font-size: 13px; margin-top: 6px; min-height: 1em; white-space: pre-wrap; }
+
+  /* scoreboard */
+  table.score { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.score th, table.score td { padding: 5px 6px; border-bottom: 1px solid var(--line); text-align: left; }
+  table.score th { color: var(--muted); font-size: 11px; font-weight: 600; }
+  table.score td.num, table.score th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .spark { display: inline-flex; gap: 2px; align-items: flex-end; height: 16px; vertical-align: middle; }
+  .spark i { width: 4px; background: var(--muted); border-radius: 1px; }
+  .spark i.ok { background: var(--ok); } .spark i.no { background: var(--no); }
+
+  /* live log */
+  .log { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .feed { flex: 1; min-height: 200px; overflow: auto; background: var(--log-bg); border: 1px solid var(--line);
+          border-radius: 8px; padding: 6px 0; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .line { display: grid; grid-template-columns: 76px 26px 1fr; gap: 6px; padding: 1px 10px; }
+  .line .ts { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .line .id { color: var(--muted); }
+  .line.frame { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line); }
+  .line.frame:first-child { margin-top: 0; border-top: 0; }
+  .line .thumb { height: 34px; border-radius: 3px; vertical-align: middle; margin-right: 6px; }
+  .line.ok .msg b { color: var(--ok); } .line.no .msg b { color: var(--no); }
+  .line.ask .msg { color: var(--ask); } .line.err .msg { color: var(--no); }
+  .line .why { color: var(--muted); }
 </style>
 </head>
 <body>
 <header>
-  <h1>GroundTruthVision test bench</h1>
-  <span>Point the camera at a target and a look-alike. Every check runs the drone's detector and evaluator on the frame.</span>
+  <h1 id="appName">GroundTruthVision test bench</h1>
+  <span class="live" id="live"><i></i><span>connecting</span></span>
+  <span class="sub">Hold up a target and its look-alike. The log shows every check as it happens.</span>
 </header>
 <main>
-  <section class="panel">
-    <h2>Camera</h2>
-    <div class="stage">
-      <video id="video" autoplay playsinline muted></video>
-      <img id="still" alt="" hidden>
-      <div class="empty" id="empty">Starting the camera…</div>
-      <div class="badge" id="badge" hidden></div>
-    </div>
-    <div class="controls">
-      <div class="wide">
-        <label for="targets">Targets, one per line (put the look-alike next to the real one)</label>
-        <textarea id="targets">blue backpack
+  <div class="col">
+    <section class="panel">
+      <div class="stage">
+        <video id="video" autoplay playsinline muted></video>
+        <img id="still" alt="" hidden>
+        <div class="empty" id="empty">Starting the camera…</div>
+        <div class="chips" id="chips"></div>
+        <div class="status" id="status" hidden></div>
+      </div>
+      <div class="controls">
+        <div>
+          <label for="targets">Targets, one per line (put the look-alike next to the real one)</label>
+          <textarea id="targets">blue backpack
 black backpack</textarea>
+        </div>
+        <div>
+          <label for="evaluator">Evaluator</label>
+          <select id="evaluator"></select>
+          <label for="model" style="margin-top:6px">Model</label>
+          <input type="text" id="model" placeholder="default">
+        </div>
+        <div>
+          <label for="detector">Detector</label>
+          <select id="detector"></select>
+          <label for="camera" style="margin-top:6px">Camera</label>
+          <select id="camera"><option value="">Default camera</option></select>
+        </div>
+        <div>
+          <label for="every">Pause between checks (s)</label>
+          <input type="number" id="every" value="1" min="0" max="60">
+          <label style="margin-top:6px">&nbsp;</label>
+          <label class="hint" style="cursor:pointer; margin:0">
+            <input type="file" id="upload" accept="image/*" hidden><u>Check a photo file</u></label>
+        </div>
+        <div class="wide buttons">
+          <button class="primary" id="liveBtn">Start live checks</button>
+          <button id="checkBtn">Check one frame</button>
+          <span class="hint" id="cadence"></span>
+        </div>
       </div>
-      <div>
-        <label for="evaluator">Evaluator</label>
-        <select id="evaluator"></select>
-      </div>
-      <div>
-        <label for="model">Model (Ollama / cloud)</label>
-        <input type="text" id="model" placeholder="default">
-      </div>
-      <div>
-        <label for="detector">Detector</label>
-        <select id="detector"></select>
-      </div>
-      <div>
-        <label for="camera">Camera</label>
-        <select id="camera"><option value="">Default camera</option></select>
-      </div>
-      <div class="wide buttons">
-        <button class="primary" id="checkBtn">Check this frame</button>
-        <button id="autoBtn">Auto: off</button>
-        <span class="hint">every</span>
-        <input type="number" id="every" value="3" min="1" max="60" style="width:64px">
-        <span class="hint">s after the last check ends</span>
-        <label class="hint" style="margin:0 0 0 auto; cursor:pointer">
-          <input type="file" id="upload" accept="image/*" hidden>
-          <u>or check a photo</u>
-        </label>
-      </div>
-    </div>
-    <div class="error" id="error"></div>
-  </section>
+      <div class="error" id="error"></div>
+    </section>
+  </div>
 
-  <section class="panel">
-    <h2>Latest verdicts</h2>
-    <div class="targets" id="verdicts"><div class="hint">No checks yet.</div></div>
-    <p class="hint" id="footer"></p>
-  </section>
-
-  <section class="panel history">
-    <h2>History</h2>
-    <div class="scroll">
-      <table>
-        <thead><tr><th>Frame</th><th>Time</th><th>Target</th><th>Verdict</th>
-          <th style="text-align:right">Score</th><th style="text-align:right">Seconds</th>
-          <th>Evaluator</th><th>Why</th></tr></thead>
-        <tbody id="history"></tbody>
+  <div class="col">
+    <section class="panel">
+      <h2>Scoreboard</h2>
+      <table class="score">
+        <thead><tr><th>Target</th><th class="num">Confirmed</th><th class="num">Last score</th>
+          <th class="num">Avg s</th><th>Last 12</th></tr></thead>
+        <tbody id="board"><tr><td colspan="5" class="hint">No checks yet.</td></tr></tbody>
       </table>
-    </div>
-  </section>
+    </section>
+    <section class="panel log">
+      <h2>Live eval log
+        <span class="tools">
+          <button class="small" id="followBtn">Following</button>
+          <button class="small" id="clearBtn">Clear</button>
+          <a href="/api/log" download="checks.jsonl"><button class="small">Download</button></a>
+        </span>
+      </h2>
+      <div class="feed" id="feed"></div>
+      <p class="hint" id="footer" style="margin:6px 0 0"></p>
+    </section>
+  </div>
 </main>
 
 <script>
 const $ = (id) => document.getElementById(id);
 const CONFIRM_AT = 0.7;
-const stats = {};            // target -> {n, ok, secs}
-let auto = false, busy = false, timer = null, stream = null;
+const board = {};                     // target -> {n, ok, secs, last, hist[]}
+let live = false, busy = false, timer = null, stream = null, follow = true, lastDone = null;
 
-function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const clock = (ts) => { const d = new Date(ts * 1000);
+  return d.toLocaleTimeString([], {hour12: false}) + "." + Math.floor(d.getMilliseconds() / 100); };
 
+// ---------- settings ----------
 async function loadConfig() {
   const c = await (await fetch("/api/config")).json();
+  const names = {retrieval: "retriEVAL", ollama: "Ollama (local)", openai: "Cloud vision",
+                 sim: "Simulator stand-in"};
   $("evaluator").innerHTML = c.evaluators.map(e =>
-    `<option value="${e}" ${e === c.default_evaluator ? "selected" : ""}>${
-      {retrieval: "retriEVAL", ollama: "Ollama (local)", openai: "Cloud vision (OpenAI-compatible)",
-       sim: "Simulator stand-in (can't judge real photos)"}[e] || e}</option>`).join("");
+    `<option value="${e}" ${e === c.default_evaluator ? "selected" : ""}>${names[e] || e}</option>`).join("");
   $("detector").innerHTML = c.detectors.map(d =>
-    `<option value="${d}">${d === "yolo" ? "YOLO-World" : "Whole frame (no YOLO)"}</option>`).join("");
+    `<option value="${d}">${d === "yolo" ? "YOLO-World" : "Whole frame"}</option>`).join("");
   $("model").dataset.ollama = c.ollama_model;
   syncModel();
-  $("footer").textContent = "Every check is logged to " + c.log;
+  $("footer").textContent = "Saved to " + c.log;
 }
-
 function syncModel() {
   const e = $("evaluator").value;
   $("model").disabled = !(e === "ollama" || e === "openai");
   $("model").placeholder = e === "ollama" ? $("model").dataset.ollama : "default";
 }
 
+// ---------- camera ----------
 async function startCamera(deviceId) {
   if (stream) stream.getTracks().forEach(t => t.stop());
   try {
@@ -185,28 +211,25 @@ async function startCamera(deviceId) {
     $("camera").innerHTML = devs.map((d, i) =>
       `<option value="${d.deviceId}" ${d.deviceId === cur ? "selected" : ""}>${esc(d.label || "Camera " + (i + 1))}</option>`).join("");
   } catch (e) {
-    $("empty").textContent = "No camera: " + e.message +
-      ". Allow camera access for this page, or use “check a photo”.";
+    $("empty").textContent = "No camera: " + e.message + ". Allow camera access for this page, or check a photo file.";
   }
 }
-
 function grab() {
   const v = $("video");
   if (!v.videoWidth) return null;
-  const scale = Math.min(1, 1024 / v.videoWidth);
+  const k = Math.min(1, 1024 / v.videoWidth);
   const c = document.createElement("canvas");
-  c.width = Math.round(v.videoWidth * scale); c.height = Math.round(v.videoHeight * scale);
+  c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
   c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
   return c.toDataURL("image/jpeg", 0.85);
 }
 
+// ---------- checks ----------
 async function check(image) {
   if (busy) return;
   image = image || grab();
-  if (!image) { $("error").textContent = "The camera has no picture yet."; return; }
+  if (!image) { $("error").textContent = "The camera has no picture yet."; return schedule(); }
   busy = true; $("checkBtn").disabled = true; $("error").textContent = "";
-  $("badge").hidden = false; $("badge").textContent = "checking…";
-  const t0 = performance.now();
   try {
     const r = await fetch("/api/check", {method: "POST", headers: {"Content-Type": "application/json"},
       body: JSON.stringify({image, targets: $("targets").value.split("\n"),
@@ -214,63 +237,117 @@ async function check(image) {
         detector: $("detector").value})});
     const out = await r.json();
     if (!r.ok) throw new Error(out.error || r.statusText);
-    show(out, image);
-    $("badge").textContent = `checked in ${((performance.now() - t0) / 1000).toFixed(1)} s`;
   } catch (e) {
     $("error").textContent = e.message;
-    $("badge").hidden = true;
+    addLine({kind: "error", ts: Date.now() / 1000, message: e.message});
   } finally {
     busy = false; $("checkBtn").disabled = false;
-    if (auto) timer = setTimeout(() => check(), Math.max(1, +$("every").value) * 1000);
+    schedule();
   }
 }
-
-function show(out, image) {
-  const time = out.t.slice(11);
-  $("verdicts").innerHTML = out.results.map(r => {
-    const s = stats[r.target] ||= {n: 0, ok: 0, secs: 0};
-    s.n++; if (r.confirmed) s.ok++; s.secs += r.seconds || 0;
-    const cls = r.error ? "" : r.confirmed ? "ok" : "no";
-    const verdict = r.error ? "error" : r.confirmed ? "Confirmed" : "Rejected";
-    return `<div class="target ${cls}">
-      <div class="row1"><span class="name">${esc(r.target)}</span><span class="verdict">${verdict}</span></div>
-      <div class="bar" title="score ${r.score}; confirms at ${CONFIRM_AT}">
-        <i style="width:${Math.round((r.score || 0) * 100)}%"></i><b style="left:${CONFIRM_AT * 100}%"></b></div>
-      <div class="why">${esc(r.error || r.why)}</div>
-      <div class="stats">score ${(r.score ?? 0).toFixed(2)} · ${(r.seconds ?? 0).toFixed(1)} s ·
-        ${r.candidates} candidate${r.candidates === 1 ? "" : "s"} ·
-        confirmed ${s.ok}/${s.n} so far · avg ${(s.secs / s.n).toFixed(1)} s</div>
-    </div>`;
-  }).join("");
-  const rows = out.results.map((r, i) => `<tr>
-      ${i === 0 ? `<td rowspan="${out.results.length}"><img src="${image}" alt=""></td>` : ""}
-      <td>${time}</td><td>${esc(r.target)}</td>
-      <td class="${r.confirmed ? "yes" : "nope"}">${r.error ? "error" : r.confirmed ? "confirmed" : "rejected"}</td>
-      <td class="num">${(r.score ?? 0).toFixed(2)}</td><td class="num">${(r.seconds ?? 0).toFixed(1)}</td>
-      <td>${esc(r.model || out.evaluator)}</td><td>${esc(r.error || r.why)}</td></tr>`).join("");
-  $("history").insertAdjacentHTML("afterbegin", rows);
+function schedule() {
+  clearTimeout(timer);
+  if (live) timer = setTimeout(() => check(), Math.max(0, +$("every").value) * 1000);
+}
+function setLive(on) {
+  live = on;
+  $("liveBtn").textContent = on ? "Stop live checks" : "Start live checks";
+  $("liveBtn").className = on ? "stop" : "primary";
+  $("still").hidden = true;
+  clearTimeout(timer);
+  if (on) check();
 }
 
+// ---------- live events ----------
+function connect() {
+  const es = new EventSource("/api/events");
+  es.onopen = () => { $("live").className = "live on"; $("live").lastChild.textContent = "live"; };
+  es.onerror = () => { $("live").className = "live"; $("live").lastChild.textContent = "reconnecting"; };
+  es.onmessage = (m) => onEvent(JSON.parse(m.data));
+}
+function onEvent(ev) {
+  addLine(ev);
+  if (ev.kind === "frame") {
+    $("chips").innerHTML = ev.targets.map(t =>
+      `<span class="chip" data-t="${esc(t)}">${esc(t)} <small>waiting</small></span>`).join("");
+    showStatus(`check #${ev.id}…`);
+  } else if (ev.kind === "ask") {
+    setChip(ev.target, "ask", `<b>checking</b>`);
+    showStatus(`#${ev.id} asking ${ev.model} about “${ev.target}”`);
+  } else if (ev.kind === "verdict") {
+    const ok = ev.confirmed;
+    setChip(ev.target, ev.error ? "no" : ok ? "ok" : "no",
+      ev.error ? "<b>error</b>" : `<b>${ok ? "✓ confirmed" : "✗ rejected"}</b> <small>${(ev.score ?? 0).toFixed(2)} · ${(ev.seconds ?? 0).toFixed(1)} s</small>`);
+    score(ev);
+  } else if (ev.kind === "done") {
+    const gap = lastDone ? ` · ${(ev.ts - lastDone).toFixed(1)} s since last` : "";
+    lastDone = ev.ts;
+    showStatus(`#${ev.id} done in ${ev.seconds.toFixed(1)} s`);
+    $("cadence").textContent = `last check ${ev.seconds.toFixed(1)} s${gap}`;
+  }
+}
+function setChip(t, cls, html) {
+  const el = [...$("chips").children].find(c => c.dataset.t === t);
+  if (el) { el.className = "chip " + cls; el.innerHTML = `${esc(t)} ${html}`; }
+}
+function showStatus(text) { $("status").hidden = false; $("status").textContent = text; }
+
+function addLine(ev) {
+  const f = $("feed");
+  let cls = ev.kind, msg = "";
+  if (ev.kind === "frame") {
+    msg = `<img class="thumb" src="${ev.frame}" alt="">new frame · ${esc(ev.evaluator)}`;
+  } else if (ev.kind === "detect") {
+    msg = `${esc(ev.target)} · ${ev.candidates} candidate${ev.candidates === 1 ? "" : "s"} (${esc(ev.detector)}, ${(ev.seconds * 1000).toFixed(0)} ms)`;
+  } else if (ev.kind === "ask") {
+    msg = `${esc(ev.target)} · asking ${esc(ev.model)}…`;
+  } else if (ev.kind === "verdict") {
+    if (ev.error) { cls = "err"; msg = `${esc(ev.target)} · evaluator error: ${esc(ev.error)}`; }
+    else {
+      cls = ev.confirmed ? "ok" : "no";
+      msg = `${esc(ev.target)} · <b>${ev.confirmed ? "✓ CONFIRMED" : "✗ REJECTED"}</b> score ${(ev.score ?? 0).toFixed(2)}` +
+            ` · ${(ev.seconds ?? 0).toFixed(1)} s <span class="why">— ${esc(ev.why)}</span>`;
+    }
+  } else if (ev.kind === "done") {
+    msg = `done · hover ${ev.seconds.toFixed(1)} s`;
+  } else if (ev.kind === "error") {
+    cls = "err"; msg = esc(ev.message);
+  }
+  f.insertAdjacentHTML("beforeend",
+    `<div class="line ${cls}"><span class="ts">${clock(ev.ts)}</span><span class="id">${ev.id ? "#" + ev.id : ""}</span><span class="msg">${msg}</span></div>`);
+  while (f.children.length > 600) f.firstChild.remove();
+  if (follow) f.scrollTop = f.scrollHeight;
+}
+
+function score(ev) {
+  const b = board[ev.target] ||= {n: 0, ok: 0, secs: 0, last: 0, hist: []};
+  b.n++; if (ev.confirmed) b.ok++; b.secs += ev.seconds || 0; b.last = ev.score || 0;
+  b.hist.push({s: ev.score || 0, ok: ev.confirmed}); if (b.hist.length > 12) b.hist.shift();
+  $("board").innerHTML = Object.entries(board).map(([t, b]) => `<tr>
+    <td>${esc(t)}</td><td class="num">${b.ok}/${b.n}</td><td class="num">${b.last.toFixed(2)}</td>
+    <td class="num">${(b.secs / b.n).toFixed(1)}</td>
+    <td><span class="spark" title="score per check; green = confirmed">${b.hist.map(h =>
+      `<i class="${h.ok ? "ok" : "no"}" style="height:${Math.max(2, Math.round(h.s * 16))}px"></i>`).join("")}</span></td></tr>`).join("");
+}
+
+// ---------- wiring ----------
+$("liveBtn").onclick = () => setLive(!live);
 $("checkBtn").onclick = () => { $("still").hidden = true; check(); };
-$("autoBtn").onclick = () => {
-  auto = !auto;
-  $("autoBtn").textContent = auto ? "Auto: on" : "Auto: off";
-  $("autoBtn").classList.toggle("on", auto);
-  clearTimeout(timer);
-  if (auto) { $("still").hidden = true; check(); }
-};
 $("evaluator").onchange = syncModel;
 $("camera").onchange = () => startCamera($("camera").value);
+$("followBtn").onclick = () => { follow = !follow; $("followBtn").textContent = follow ? "Following" : "Paused";
+  if (follow) $("feed").scrollTop = $("feed").scrollHeight; };
+$("clearBtn").onclick = () => { $("feed").innerHTML = ""; };
 $("upload").onchange = () => {
-  const f = $("upload").files[0];
-  if (!f) return;
+  const f = $("upload").files[0]; if (!f) return;
+  setLive(false);
   const rd = new FileReader();
   rd.onload = () => { $("still").src = rd.result; $("still").hidden = false; check(rd.result); };
-  rd.readAsDataURL(f);
-  $("upload").value = "";
+  rd.readAsDataURL(f); $("upload").value = "";
 };
 
 loadConfig().catch(e => $("error").textContent = "Could not load settings: " + e.message);
+connect();
 startCamera();
 </script>
 </body>

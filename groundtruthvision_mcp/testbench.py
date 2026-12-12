@@ -19,6 +19,7 @@ import base64
 import importlib.util
 import json
 import os
+import queue
 import threading
 import time
 import uuid
@@ -54,6 +55,26 @@ class Bench:
         self._verifiers: dict = {}
         self._detectors: dict = {}
         self._lock = threading.Lock()      # one check at a time: judges are rate limited
+        self._listeners: list[queue.Queue] = []
+        self._n = 0
+
+    # -- live events (Server-Sent Events to the page) -----------------------------
+    def listen(self) -> queue.Queue:
+        q: queue.Queue = queue.Queue(maxsize=500)
+        self._listeners.append(q)
+        return q
+
+    def unlisten(self, q: queue.Queue):
+        if q in self._listeners:
+            self._listeners.remove(q)
+
+    def emit(self, kind: str, **data):
+        ev = {"kind": kind, "ts": time.time(), **data}
+        for q in list(self._listeners):
+            try:
+                q.put_nowait(ev)
+            except queue.Full:            # a stalled page must not block checks
+                pass
 
     # -- what's available --------------------------------------------------------
     def config(self) -> dict:
@@ -100,18 +121,27 @@ class Bench:
 
     def check(self, image: bytes, targets: list[str], evaluator: str,
               model: str = "", detector: str = "frame") -> dict:
+        from .mission import CONFIRM_AT
         targets = [t.strip() for t in targets if t.strip()][:6]
         if not targets:
             raise ValueError("Add at least one target, e.g. blue backpack.")
         frame = self.save_frame(image)
         drone = _Still(frame)
         with self._lock:
+            self._n += 1
+            cid = self._n
+            t_all = time.perf_counter()
+            self.emit("frame", id=cid, frame="/frames/" + Path(frame).name,
+                      targets=targets, evaluator=evaluator, detector=detector)
             det, ver = self.detector(detector), self.verifier(evaluator, model)
+            name = getattr(ver, "model", evaluator)
             results = []
             for target in targets:
                 t0 = time.perf_counter()
                 cands = det.detect(drone, target)
                 det_s = time.perf_counter() - t0
+                self.emit("detect", id=cid, target=target, candidates=len(cands),
+                          seconds=round(det_s, 3), detector=detector)
                 row = {"target": target, "candidates": len(cands), "detect_s": round(det_s, 2)}
                 if not cands:
                     row.update(confirmed=False, match=False, score=0.0,
@@ -119,6 +149,7 @@ class Bench:
                 else:
                     best = None
                     for c in cands[:3]:         # a mission checks each candidate in turn
+                        self.emit("ask", id=cid, target=target, model=name)
                         try:
                             v = ver.verify(c.frame, target)
                         except Exception as e:  # evaluator down, no key, model missing
@@ -129,15 +160,16 @@ class Bench:
                             best = (c, v)
                     if best:
                         c, v = best
-                        from .mission import CONFIRM_AT
                         row.update(confirmed=bool(v.match and v.confidence >= CONFIRM_AT),
                                    match=v.match, score=round(v.confidence, 2), why=v.why,
                                    seconds=round(v.seconds, 2), model=v.model,
                                    detection={"confidence": c.confidence, "angle": c.angle,
                                               "distance_cm": c.distance_cm})
+                self.emit("verdict", id=cid, **row)
                 results.append(row)
-        rec = {"t": time.strftime("%Y-%m-%dT%H:%M:%S"), "frame": frame, "evaluator": evaluator,
-               "model": model, "detector": detector, "results": results}
+            self.emit("done", id=cid, seconds=round(time.perf_counter() - t_all, 2))
+        rec = {"id": cid, "t": time.strftime("%Y-%m-%dT%H:%M:%S"), "frame": frame,
+               "evaluator": evaluator, "model": model, "detector": detector, "results": results}
         with open(self.out / "checks.jsonl", "a") as f:
             f.write(json.dumps(rec) + "\n")
         return rec
@@ -164,8 +196,41 @@ def _handler(bench: Bench):
                 self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
             elif self.path == "/api/config":
                 self._json(200, bench.config())
+            elif self.path == "/api/events":
+                self._events()
+            elif self.path == "/api/log":
+                log = bench.out / "checks.jsonl"
+                self._send(200, log.read_bytes() if log.exists() else b"", "application/x-ndjson")
+            elif self.path.startswith("/frames/"):
+                name = Path(self.path[len("/frames/"):]).name     # no paths, just a file name
+                f = bench.out / "frames" / name
+                if not f.is_file():
+                    return self._json(404, {"error": "not found"})
+                self._send(200, f.read_bytes(),
+                           "image/png" if f.suffix == ".png" else "image/jpeg")
             else:
                 self._json(404, {"error": "not found"})
+
+        def _events(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            q = bench.listen()
+            try:
+                self.wfile.write(b": connected\n\n")
+                self.wfile.flush()
+                while True:
+                    try:
+                        ev = q.get(timeout=15)
+                        self.wfile.write(f"data: {json.dumps(ev)}\n\n".encode())
+                    except queue.Empty:
+                        self.wfile.write(b": keep-alive\n\n")
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                pass
+            finally:
+                bench.unlisten(q)
 
         def do_POST(self):
             if self.path != "/api/check":
