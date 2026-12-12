@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GroundTruthVision test bench</title>
+<style>
+  :root {
+    --bg: #f6f6f4; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e2e2dd;
+    --ok: #1f7a4d; --ok-bg: #e5f3ea; --no: #b3261e; --no-bg: #fbe9e7; --warn: #8a5a00;
+    --accent: #2f5bd3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #141413; --panel: #1e1e1c; --ink: #ecebe6; --muted: #9a9a93; --line: #33332f;
+            --ok: #5cc98d; --ok-bg: #1b3326; --no: #f08b80; --no-bg: #3a1f1c; --warn: #e0b04a;
+            --accent: #8aa8ff; }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+         background: var(--bg); color: var(--ink); }
+  header { padding: 14px 20px; border-bottom: 1px solid var(--line); display: flex;
+           align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  header h1 { font-size: 17px; margin: 0; }
+  header span { color: var(--muted); }
+  main { display: grid; grid-template-columns: minmax(320px, 1.2fr) minmax(300px, 1fr);
+         gap: 16px; padding: 16px 20px; max-width: 1400px; margin: 0 auto; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .panel h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em;
+              color: var(--muted); margin: 0 0 10px; font-weight: 600; }
+  .stage { position: relative; background: #000; border-radius: 8px; overflow: hidden;
+           aspect-ratio: 4 / 3; }
+  .stage video, .stage img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .stage img { position: absolute; inset: 0; }
+  .stage .badge { position: absolute; left: 10px; top: 10px; background: rgba(0,0,0,.6);
+                  color: #fff; padding: 3px 8px; border-radius: 6px; font-size: 12px; }
+  .stage .empty { position: absolute; inset: 0; display: grid; place-items: center;
+                  color: #bbb; text-align: center; padding: 20px; }
+  .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; margin-top: 12px; }
+  .controls .wide { grid-column: 1 / -1; }
+  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  textarea, select, input[type=text], input[type=number] {
+    width: 100%; font: inherit; color: var(--ink); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 6px; padding: 7px 8px; }
+  textarea { min-height: 64px; resize: vertical; }
+  .buttons { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--bg); color: var(--ink);
+           padding: 8px 14px; border-radius: 6px; cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  button.on { background: var(--ok-bg); border-color: var(--ok); color: var(--ok); }
+  .hint { color: var(--muted); font-size: 12px; }
+  .error { color: var(--no); font-size: 13px; margin-top: 8px; min-height: 1em; white-space: pre-wrap; }
+  .targets { display: grid; gap: 10px; }
+  .target { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+  .target.ok { border-color: var(--ok); background: var(--ok-bg); }
+  .target.no { border-color: var(--no); background: var(--no-bg); }
+  .target .row1 { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .target .name { font-weight: 600; }
+  .target .verdict { font-weight: 600; }
+  .target.ok .verdict { color: var(--ok); } .target.no .verdict { color: var(--no); }
+  .bar { height: 6px; background: var(--line); border-radius: 3px; margin: 8px 0 6px; position: relative; }
+  .bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--ink); }
+  .bar b { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--muted); }
+  .target .why { color: var(--muted); font-size: 13px; }
+  .target .stats { font-size: 12px; color: var(--muted); margin-top: 6px;
+                   font-variant-numeric: tabular-nums; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  td.num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+  td img { width: 72px; border-radius: 4px; display: block; }
+  .yes { color: var(--ok); font-weight: 600; } .nope { color: var(--no); font-weight: 600; }
+  .history { grid-column: 1 / -1; }
+  .history .scroll { max-height: 420px; overflow: auto; }
+</style>
+</head>
+<body>
+<header>
+  <h1>GroundTruthVision test bench</h1>
+  <span>Point the camera at a target and a look-alike. Every check runs the drone's detector and evaluator on the frame.</span>
+</header>
+<main>
+  <section class="panel">
+    <h2>Camera</h2>
+    <div class="stage">
+      <video id="video" autoplay playsinline muted></video>
+      <img id="still" alt="" hidden>
+      <div class="empty" id="empty">Starting the camera…</div>
+      <div class="badge" id="badge" hidden></div>
+    </div>
+    <div class="controls">
+      <div class="wide">
+        <label for="targets">Targets, one per line (put the look-alike next to the real one)</label>
+        <textarea id="targets">blue backpack
+black backpack</textarea>
+      </div>
+      <div>
+        <label for="evaluator">Evaluator</label>
+        <select id="evaluator"></select>
+      </div>
+      <div>
+        <label for="model">Model (Ollama / cloud)</label>
+        <input type="text" id="model" placeholder="default">
+      </div>
+      <div>
+        <label for="detector">Detector</label>
+        <select id="detector"></select>
+      </div>
+      <div>
+        <label for="camera">Camera</label>
+        <select id="camera"><option value="">Default camera</option></select>
+      </div>
+      <div class="wide buttons">
+        <button class="primary" id="checkBtn">Check this frame</button>
+        <button id="autoBtn">Auto: off</button>
+        <span class="hint">every</span>
+        <input type="number" id="every" value="3" min="1" max="60" style="width:64px">
+        <span class="hint">s after the last check ends</span>
+        <label class="hint" style="margin:0 0 0 auto; cursor:pointer">
+          <input type="file" id="upload" accept="image/*" hidden>
+          <u>or check a photo</u>
+        </label>
+      </div>
+    </div>
+    <div class="error" id="error"></div>
+  </section>
+
+  <section class="panel">
+    <h2>Latest verdicts</h2>
+    <div class="targets" id="verdicts"><div class="hint">No checks yet.</div></div>
+    <p class="hint" id="footer"></p>
+  </section>
+
+  <section class="panel history">
+    <h2>History</h2>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Frame</th><th>Time</th><th>Target</th><th>Verdict</th>
+          <th style="text-align:right">Score</th><th style="text-align:right">Seconds</th>
+          <th>Evaluator</th><th>Why</th></tr></thead>
+        <tbody id="history"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const CONFIRM_AT = 0.7;
+const stats = {};            // target -> {n, ok, secs}
+let auto = false, busy = false, timer = null, stream = null;
+
+function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+
+async function loadConfig() {
+  const c = await (await fetch("/api/config")).json();
+  $("evaluator").innerHTML = c.evaluators.map(e =>
+    `<option value="${e}" ${e === c.default_evaluator ? "selected" : ""}>${
+      {retrieval: "retriEVAL", ollama: "Ollama (local)", openai: "Cloud vision (OpenAI-compatible)",
+       sim: "Simulator stand-in (can't judge real photos)"}[e] || e}</option>`).join("");
+  $("detector").innerHTML = c.detectors.map(d =>
+    `<option value="${d}">${d === "yolo" ? "YOLO-World" : "Whole frame (no YOLO)"}</option>`).join("");
+  $("model").dataset.ollama = c.ollama_model;
+  syncModel();
+  $("footer").textContent = "Every check is logged to " + c.log;
+}
+
+function syncModel() {
+  const e = $("evaluator").value;
+  $("model").disabled = !(e === "ollama" || e === "openai");
+  $("model").placeholder = e === "ollama" ? $("model").dataset.ollama : "default";
+}
+
+async function startCamera(deviceId) {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  try {
+    stream = await navigator.mediaDevices.getUserMedia(
+      {video: deviceId ? {deviceId: {exact: deviceId}} : {width: {ideal: 1280}}, audio: false});
+    $("video").srcObject = stream;
+    $("empty").hidden = true;
+    const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
+    const cur = stream.getVideoTracks()[0].getSettings().deviceId;
+    $("camera").innerHTML = devs.map((d, i) =>
+      `<option value="${d.deviceId}" ${d.deviceId === cur ? "selected" : ""}>${esc(d.label || "Camera " + (i + 1))}</option>`).join("");
+  } catch (e) {
+    $("empty").textContent = "No camera: " + e.message +
+      ". Allow camera access for this page, or use “check a photo”.";
+  }
+}
+
+function grab() {
+  const v = $("video");
+  if (!v.videoWidth) return null;
+  const scale = Math.min(1, 1024 / v.videoWidth);
+  const c = document.createElement("canvas");
+  c.width = Math.round(v.videoWidth * scale); c.height = Math.round(v.videoHeight * scale);
+  c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", 0.85);
+}
+
+async function check(image) {
+  if (busy) return;
+  image = image || grab();
+  if (!image) { $("error").textContent = "The camera has no picture yet."; return; }
+  busy = true; $("checkBtn").disabled = true; $("error").textContent = "";
+  $("badge").hidden = false; $("badge").textContent = "checking…";
+  const t0 = performance.now();
+  try {
+    const r = await fetch("/api/check", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({image, targets: $("targets").value.split("\n"),
+        evaluator: $("evaluator").value, model: $("model").disabled ? "" : $("model").value.trim(),
+        detector: $("detector").value})});
+    const out = await r.json();
+    if (!r.ok) throw new Error(out.error || r.statusText);
+    show(out, image);
+    $("badge").textContent = `checked in ${((performance.now() - t0) / 1000).toFixed(1)} s`;
+  } catch (e) {
+    $("error").textContent = e.message;
+    $("badge").hidden = true;
+  } finally {
+    busy = false; $("checkBtn").disabled = false;
+    if (auto) timer = setTimeout(() => check(), Math.max(1, +$("every").value) * 1000);
+  }
+}
+
+function show(out, image) {
+  const time = out.t.slice(11);
+  $("verdicts").innerHTML = out.results.map(r => {
+    const s = stats[r.target] ||= {n: 0, ok: 0, secs: 0};
+    s.n++; if (r.confirmed) s.ok++; s.secs += r.seconds || 0;
+    const cls = r.error ? "" : r.confirmed ? "ok" : "no";
+    const verdict = r.error ? "error" : r.confirmed ? "Confirmed" : "Rejected";
+    return `<div class="target ${cls}">
+      <div class="row1"><span class="name">${esc(r.target)}</span><span class="verdict">${verdict}</span></div>
+      <div class="bar" title="score ${r.score}; confirms at ${CONFIRM_AT}">
+        <i style="width:${Math.round((r.score || 0) * 100)}%"></i><b style="left:${CONFIRM_AT * 100}%"></b></div>
+      <div class="why">${esc(r.error || r.why)}</div>
+      <div class="stats">score ${(r.score ?? 0).toFixed(2)} · ${(r.seconds ?? 0).toFixed(1)} s ·
+        ${r.candidates} candidate${r.candidates === 1 ? "" : "s"} ·
+        confirmed ${s.ok}/${s.n} so far · avg ${(s.secs / s.n).toFixed(1)} s</div>
+    </div>`;
+  }).join("");
+  const rows = out.results.map((r, i) => `<tr>
+      ${i === 0 ? `<td rowspan="${out.results.length}"><img src="${image}" alt=""></td>` : ""}
+      <td>${time}</td><td>${esc(r.target)}</td>
+      <td class="${r.confirmed ? "yes" : "nope"}">${r.error ? "error" : r.confirmed ? "confirmed" : "rejected"}</td>
+      <td class="num">${(r.score ?? 0).toFixed(2)}</td><td class="num">${(r.seconds ?? 0).toFixed(1)}</td>
+      <td>${esc(r.model || out.evaluator)}</td><td>${esc(r.error || r.why)}</td></tr>`).join("");
+  $("history").insertAdjacentHTML("afterbegin", rows);
+}
+
+$("checkBtn").onclick = () => { $("still").hidden = true; check(); };
+$("autoBtn").onclick = () => {
+  auto = !auto;
+  $("autoBtn").textContent = auto ? "Auto: on" : "Auto: off";
+  $("autoBtn").classList.toggle("on", auto);
+  clearTimeout(timer);
+  if (auto) { $("still").hidden = true; check(); }
+};
+$("evaluator").onchange = syncModel;
+$("camera").onchange = () => startCamera($("camera").value);
+$("upload").onchange = () => {
+  const f = $("upload").files[0];
+  if (!f) return;
+  const rd = new FileReader();
+  rd.onload = () => { $("still").src = rd.result; $("still").hidden = false; check(rd.result); };
+  rd.readAsDataURL(f);
+  $("upload").value = "";
+};
+
+loadConfig().catch(e => $("error").textContent = "Could not load settings: " + e.message);
+startCamera();
+</script>
+</body>
+</html>

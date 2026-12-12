@@ -87,7 +87,7 @@ Landing and emergency stop are never refused.
 
 ```bash
 pip install -r requirements.txt
-python -m pytest -q                 # 40 tests, no drone, network or API key needed
+python -m pytest -q                 # 43 tests, no drone, network or API key needed
 python run.py                       # MCP over stdio
 ```
 
@@ -118,6 +118,22 @@ pictures in `sim/photos`; replace them with photos of your own room and
 retriEVAL judges real images.
 
 ## Test on your computer's camera first
+
+### Test bench (live page)
+
+```bash
+python testbench.py            # open http://localhost:8765
+```
+
+A page with your camera, a list of targets (put the look-alike next to the
+real one: "blue backpack", "black backpack"), and a choice of evaluator:
+retriEVAL, a local Ollama model, or a cloud model. Click **Check this frame**
+or turn on **Auto**; each target gets confirmed or rejected with its score,
+the reason and how long the check took (that is how long the drone would have
+to hover). You can also check a photo file. Every check is appended to
+`runs/testbench/checks.jsonl`, so you can compare evaluators afterwards.
+
+### Whole mission on the camera
 
 Camera mode runs the real mission (scan, hover-and-verify, approach, report)
 with nothing flying: the safety gate and flight log work as on the Tello, but
