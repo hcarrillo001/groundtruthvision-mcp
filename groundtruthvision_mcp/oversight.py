@@ -324,7 +324,15 @@ def _handler(bench: Bench):
 
 def serve(host: str = "127.0.0.1", port: int = 8765, out_dir=None):
     bench = Bench(out_dir)
-    httpd = ThreadingHTTPServer((host, port), _handler(bench))
+    try:
+        httpd = ThreadingHTTPServer((host, port), _handler(bench))
+    except OSError as e:
+        if e.errno in (48, 98):          # address in use: macOS, Linux
+            raise SystemExit(
+                f"Port {port} is already in use: Oversight is probably still running in another "
+                f"terminal. Stop it there with Ctrl+C, or run:  kill $(lsof -ti tcp:{port})\n"
+                f"Or start this one on another port:  python oversight.py --port {port + 1}")
+        raise
     print(f"Oversight (GroundTruthVision): http://localhost:{port}  (Ctrl+C to stop)")
     print(f"checks are logged to {bench.out / 'checks.jsonl'}")
     try:
