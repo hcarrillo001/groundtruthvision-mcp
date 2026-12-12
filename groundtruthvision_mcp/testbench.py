@@ -82,7 +82,7 @@ class Bench:
         evaluators = ["retrieval", "ollama", "openai", "sim"]
         default = os.environ.get("DRONE_VERIFIER", "").lower() or default_evaluator()
         return {"evaluators": evaluators, "default_evaluator": default,
-                "ollama_model": os.environ.get("OLLAMA_VISION_MODEL", "qwen2.5vl:7b"),
+                "ollama_model": os.environ.get("OLLAMA_VISION_MODEL", "qwen3-vl:4b"),
                 "detectors": ["frame"] + (["yolo"] if importlib.util.find_spec("ultralytics") else []),
                 "log": str(self.out / "checks.jsonl")}
 

@@ -51,7 +51,7 @@ Done:
 Not built yet:
 - **Next: run the test bench on the laptop** (`python testbench.py`) and compare
   evaluators on blue vs black backpack: retriEVAL/Nemotron (cloud), Ollama
-  `qwen2.5vl:7b`, and a local Nemotron if one runs in Ollama. Pick the hover
+  small models (`qwen3-vl:4b` default, `qwen3-vl:2b`, `gemma3:4b`, `moondream`). Pick the hover
   evaluator from score separation and seconds. Then `camera_test.py` and `--detector yolo`.
 - Railway relay (server on Railway, laptop bridge over a WebSocket).
 - Distance sensing on the Tello (`approach` uses a camera estimate).

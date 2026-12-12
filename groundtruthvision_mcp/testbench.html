@@ -121,7 +121,15 @@ black backpack</textarea>
           <label for="evaluator">Evaluator</label>
           <select id="evaluator"></select>
           <label for="model" style="margin-top:6px">Model</label>
-          <input type="text" id="model" placeholder="default">
+          <input type="text" id="model" placeholder="default" list="models">
+          <datalist id="models">
+            <option value="qwen3-vl:2b">smallest Qwen, ~1.9 GB</option>
+            <option value="qwen3-vl:4b">default, ~3.3 GB</option>
+            <option value="gemma3:4b">small GPUs, ~3 GB</option>
+            <option value="moondream">tiny and fast, ~1.7 GB</option>
+            <option value="granite3.2-vision">IBM, small</option>
+            <option value="qwen3-vl:8b">more accurate, bigger</option>
+          </datalist>
         </div>
         <div>
           <label for="detector">Detector</label>

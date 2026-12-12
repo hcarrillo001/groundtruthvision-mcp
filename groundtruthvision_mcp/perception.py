@@ -129,11 +129,13 @@ Reply with JSON only: {{"match": true or false, "confidence": 0.0-1.0, "why": "o
 
 class OllamaVerifier:
     """Asks a vision model running locally in Ollama. Install Ollama, then e.g.
-    `ollama pull qwen2.5vl:7b` (more accurate) or `ollama pull moondream`
-    (faster), and set OLLAMA_VISION_MODEL to the model name."""
+    `ollama pull qwen3-vl:4b` (the default: small, about 3.3 GB) and, to
+    choose another, set OLLAMA_VISION_MODEL: qwen3-vl:2b or moondream are
+    smaller and faster, gemma3:4b runs well on small GPUs, qwen3-vl:8b or
+    qwen2.5vl:7b are more accurate."""
 
     def __init__(self, model: str | None = None, url: str | None = None, timeout: float = 30):
-        self.model = model or os.environ.get("OLLAMA_VISION_MODEL", "qwen2.5vl:7b")
+        self.model = model or os.environ.get("OLLAMA_VISION_MODEL", "qwen3-vl:4b")
         self.url = url or os.environ.get("OLLAMA_URL", "http://localhost:11434/api/chat")
         self.timeout = timeout
 

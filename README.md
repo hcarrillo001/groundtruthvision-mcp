@@ -163,6 +163,27 @@ From Claude Desktop or Cursor, set `DRONE_DRIVER=camera` and `DRONE_CAMERA`
 access for the app that runs the server (System Settings > Privacy & Security >
 Camera).
 
+### Small local models for testing
+
+For trying things out, a small vision model in [Ollama](https://ollama.com) is
+enough. It runs on the laptop: free, private, no rate limit.
+
+```bash
+ollama pull qwen3-vl:4b            # the default, ~3.3 GB
+DRONE_VERIFIER=ollama python testbench.py
+```
+
+| Model | Size | Notes |
+|---|---|---|
+| `qwen3-vl:2b` | ~1.9 GB | Smallest Qwen; fast, can be less consistent |
+| `qwen3-vl:4b` | ~3.3 GB | Default: best small all-rounder |
+| `gemma3:4b` | ~3 GB | Runs well on small GPUs |
+| `moondream` | ~1.7 GB | Tiny and fast; weakest at following the JSON reply format |
+| `qwen3-vl:8b` | larger | When the small ones miss colours or details |
+
+Pick one in the page's Model box (it suggests these) or set `OLLAMA_VISION_MODEL`.
+Pull the ones you want to compare and run the same scene through each.
+
 ## The evaluator: retriEVAL
 
 retriEVAL is the evaluator whenever GroundTruthVision can find it. Point GroundTruthVision at
@@ -180,7 +201,7 @@ Judges for these checks:
 |---|---|---|
 | NVIDIA Nemotron | `RETRIEVAL_JUDGE=nemotron` + `OPENROUTER_API_KEY` | Developing: free, rate limited (~20/min), may log images |
 | Claude | `ANTHROPIC_API_KEY`, leave `RETRIEVAL_JUDGE` empty | Accurate; paid |
-| Local vision model | `RETRIEVAL_JUDGE_BACKEND=ollama`, `RETRIEVAL_JUDGE_MODEL=qwen2.5vl:7b` | Real flights over your home: free, private, no rate limits |
+| Local vision model | `RETRIEVAL_JUDGE_BACKEND=ollama`, `RETRIEVAL_JUDGE_MODEL=qwen3-vl:4b` | Real flights over your home: free, private, no rate limits |
 
 Each check's time is recorded as `hover_s` in the flight log, so you can
 measure your setup before flying.

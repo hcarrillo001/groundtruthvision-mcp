@@ -17,7 +17,7 @@ Configuration (environment variables):
                        every candidate and the report, live), "sim", "ollama", "openai"
   RETRIEVAL_SERVER     path to retriEVAL's server.py (see groundtruthvision_mcp/retrieval.py)
   RETRIEVAL_JUDGE      retriEVAL's judge for these checks, e.g. "nemotron"
-  OLLAMA_VISION_MODEL  e.g. qwen2.5vl:7b or moondream, for DRONE_VERIFIER=ollama
+  OLLAMA_VISION_MODEL  e.g. qwen3-vl:4b (default), qwen3-vl:2b, gemma3:4b, moondream
   DRONE_BOX_CM         size of the flight box around take-off on a real drone (default 400)
   DRONE_RUNS_DIR       where flight logs are saved (default runs/ in this project)
 """
