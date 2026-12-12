@@ -87,7 +87,7 @@ Landing and emergency stop are never refused.
 
 ```bash
 pip install -r requirements.txt
-python -m pytest -q                 # 43 tests, no drone, network or API key needed
+python -m pytest -q                 # 45 tests, no drone, network or API key needed
 python run.py                       # MCP over stdio
 ```
 
@@ -132,6 +132,13 @@ or turn on **Auto**; each target gets confirmed or rejected with its score,
 the reason and how long the check took (that is how long the drone would have
 to hover). You can also check a photo file. Every check is appended to
 `runs/oversight/checks.jsonl`, so you can compare evaluators afterwards.
+
+**Live boxes.** With YOLO-World installed (`pip install ultralytics`; it
+downloads its weights on first use), tick *Live boxes*: the detector draws a
+box around every candidate on the video, as fast as it runs. When a check
+runs, each box is judged on its own crop, so with two backpacks in view the
+blue one turns green (✓ blue backpack) and the black one red (✗ not blue
+backpack). Boxes keep their verdict as they move, for about 20 seconds.
 
 ### Whole mission on the camera
 

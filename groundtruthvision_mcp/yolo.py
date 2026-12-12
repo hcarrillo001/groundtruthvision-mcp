@@ -42,5 +42,28 @@ class YoloWorldDetector:
             x0, y0, x1, y1 = box
             angle = ((x0 + x1) / 2 / w - 0.5) * FOV
             dist = TYPICAL_HEIGHT_CM * focal / max(1.0, y1 - y0)
-            out.append(Detection(noun, round(conf, 2), round(angle, 1), round(dist), frame))
+            out.append(Detection(noun, round(conf, 2), round(angle, 1), round(dist), frame,
+                                 box=(round(x0 / w, 4), round(y0 / h, 4),
+                                      round(x1 / w, 4), round(y1 / h, 4))))
         return sorted(out, key=lambda d: -d.confidence)
+
+    def boxes(self, image, nouns):
+        """All boxes for several object types in one pass, for live overlays.
+        `image` is a path or a PIL image. Boxes are fractions of the frame."""
+        nouns = sorted({n for n in nouns if n})
+        if not nouns:
+            return []
+        if self._classes != nouns:
+            self.model.set_classes(nouns)
+            self._classes = nouns
+        result = self.model.predict(image, verbose=False)[0]
+        h, w = result.orig_shape
+        out = []
+        for box, conf, cls in zip(result.boxes.xyxy.tolist(), result.boxes.conf.tolist(),
+                                  result.boxes.cls.tolist()):
+            if conf < self.min_conf:
+                continue
+            x0, y0, x1, y1 = box
+            out.append({"label": nouns[int(cls)], "confidence": round(conf, 2),
+                        "box": [round(x0 / w, 4), round(y0 / h, 4), round(x1 / w, 4), round(y1 / h, 4)]})
+        return sorted(out, key=lambda d: -d["confidence"])

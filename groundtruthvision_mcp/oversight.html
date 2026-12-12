@@ -41,6 +41,7 @@
   .stage { position: relative; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 4 / 3; }
   .stage video, .stage img { width: 100%; height: 100%; object-fit: contain; display: block; }
   .stage img { position: absolute; inset: 0; }
+  .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   .stage .empty { position: absolute; inset: 0; display: grid; place-items: center; color: #bbb;
                   text-align: center; padding: 20px; }
   .chips { position: absolute; left: 10px; top: 10px; right: 10px; display: flex; flex-wrap: wrap; gap: 6px; }
@@ -107,6 +108,7 @@
       <div class="stage">
         <video id="video" autoplay playsinline muted></video>
         <img id="still" alt="" hidden>
+        <canvas id="overlay"></canvas>
         <div class="empty" id="empty">Starting the camera…</div>
         <div class="chips" id="chips"></div>
         <div class="status" id="status" hidden></div>
@@ -134,6 +136,8 @@ black backpack</textarea>
         <div>
           <label for="detector">Detector</label>
           <select id="detector"></select>
+          <label class="hint" style="margin:6px 0 0; cursor:pointer" title="Boxes need the YOLO detector: pip install ultralytics">
+            <input type="checkbox" id="boxesOn"> Live boxes <span id="boxInfo"></span></label>
           <label for="camera" style="margin-top:6px">Camera</label>
           <select id="camera"><option value="">Default camera</option></select>
         </div>
@@ -195,7 +199,8 @@ async function loadConfig() {
   $("evaluator").innerHTML = c.evaluators.map(e =>
     `<option value="${e}" ${e === c.default_evaluator ? "selected" : ""}>${names[e] || e}</option>`).join("");
   $("detector").innerHTML = c.detectors.map(d =>
-    `<option value="${d}">${d === "yolo" ? "YOLO-World" : "Whole frame"}</option>`).join("");
+    `<option value="${d}" ${d === "yolo" ? "selected" : ""}>${d === "yolo" ? "YOLO-World" : "Whole frame"}</option>`).join("");
+  syncBoxes();
   $("model").dataset.ollama = c.ollama_model;
   syncModel();
   $("footer").textContent = "Saved to " + c.log;
@@ -222,10 +227,10 @@ async function startCamera(deviceId) {
     $("empty").textContent = "No camera: " + e.message + ". Allow camera access for this page, or check a photo file.";
   }
 }
-function grab() {
+function grab(maxW = 1024) {
   const v = $("video");
   if (!v.videoWidth) return null;
-  const k = Math.min(1, 1024 / v.videoWidth);
+  const k = Math.min(1, maxW / v.videoWidth);
   const c = document.createElement("canvas");
   c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
   c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
@@ -276,10 +281,14 @@ function connect() {
 function onEvent(ev) {
   addLine(ev);
   if (ev.kind === "frame") {
+    if (!boxesOn) tracks = [];
     $("chips").innerHTML = ev.targets.map(t =>
       `<span class="chip" data-t="${esc(t)}">${esc(t)} <small>waiting</small></span>`).join("");
     showStatus(`check #${ev.id}…`);
+  } else if (ev.kind === "box_verdict") {
+    markBox(ev.box, ev.target, ev.confirmed ? "ok" : "no", ev.score);
   } else if (ev.kind === "ask") {
+    if (ev.box) markBox(ev.box, ev.target, "ask", null);
     setChip(ev.target, "ask", `<b>checking</b>`);
     showStatus(`#${ev.id} asking ${ev.model} about “${ev.target}”`);
   } else if (ev.kind === "verdict") {
@@ -316,6 +325,9 @@ function addLine(ev) {
       msg = `${esc(ev.target)} · <b>${ev.confirmed ? "✓ CONFIRMED" : "✗ REJECTED"}</b> score ${(ev.score ?? 0).toFixed(2)}` +
             ` · ${(ev.seconds ?? 0).toFixed(1)} s <span class="why">— ${esc(ev.why)}</span>`;
     }
+  } else if (ev.kind === "box_verdict") {
+    cls = ev.confirmed ? "ok" : "no";
+    msg = `${esc(ev.target)} · box at ${Math.round((ev.box[0] + ev.box[2]) * 50)}% across · <b>${ev.confirmed ? "✓" : "✗"}</b> ${(ev.score ?? 0).toFixed(2)} · ${(ev.seconds ?? 0).toFixed(1)} s`;
   } else if (ev.kind === "done") {
     msg = `done · hover ${ev.seconds.toFixed(1)} s`;
   } else if (ev.kind === "error") {
@@ -337,6 +349,110 @@ function score(ev) {
     <td><span class="spark" title="score per check; green = confirmed">${b.hist.map(h =>
       `<i class="${h.ok ? "ok" : "no"}" style="height:${Math.max(2, Math.round(h.s * 16))}px"></i>`).join("")}</span></td></tr>`).join("");
 }
+
+// ---------- live boxes ----------
+// tracks: boxes from the detector, matched frame to frame by overlap so a box
+// keeps the verdict the evaluator gave it while it moves.
+let boxesOn = false, tracks = [], boxErrShown = false;
+const VERDICT_TTL = 20000;           // ms a verdict stays on a box without a new check
+function iou(a, b) {
+  const x0 = Math.max(a[0], b[0]), y0 = Math.max(a[1], b[1]);
+  const x1 = Math.min(a[2], b[2]), y1 = Math.min(a[3], b[3]);
+  const i = Math.max(0, x1 - x0) * Math.max(0, y1 - y0);
+  const u = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - i;
+  return u > 0 ? i / u : 0;
+}
+function bestTrack(box, min = 0.25) {
+  let best = null, score = min;
+  for (const t of tracks) { const s = iou(t.box, box); if (s > score) { score = s; best = t; } }
+  return best;
+}
+function updateTracks(boxes) {
+  const prev = tracks;
+  tracks = boxes.map(b => {
+    let match = null, score = 0.25;
+    for (const t of prev) { const s = t.label === b.label ? iou(t.box, b.box) : 0; if (s > score) { score = s; match = t; } }
+    return {box: b.box, label: b.label, conf: b.confidence, verdicts: match ? match.verdicts : {}};
+  });
+  draw();
+}
+function markBox(box, target, state, score) {
+  let t = bestTrack(box, 0.2);
+  if (!t) { t = {box, label: target.split(" ").pop(), conf: null, verdicts: {}, fromCheck: true}; tracks.push(t); }
+  t.verdicts[target] = {state, score, at: Date.now()};
+  draw();
+}
+function labelFor(t) {
+  const now = Date.now();
+  const vs = Object.entries(t.verdicts).filter(([, v]) => now - v.at < VERDICT_TTL);
+  const ok = vs.filter(([, v]) => v.state === "ok").sort((a, b) => b[1].score - a[1].score)[0];
+  if (ok) return {cls: "ok", text: `✓ ${ok[0]} ${ok[1].score.toFixed(2)}`};
+  if (vs.some(([, v]) => v.state === "ask")) return {cls: "ask", text: `${t.label} · checking…`};
+  const no = vs.filter(([, v]) => v.state === "no").sort((a, b) => b[1].score - a[1].score)[0];
+  if (no) return {cls: "no", text: `✗ not ${no[0]} ${no[1].score.toFixed(2)}`};
+  return {cls: "cand", text: `${t.label}${t.conf != null ? " " + t.conf.toFixed(2) : ""}`};
+}
+function draw() {
+  const cv = $("overlay"), stage = cv.parentElement;
+  const W = stage.clientWidth, H = stage.clientHeight, dpr = window.devicePixelRatio || 1;
+  if (cv.width !== W * dpr || cv.height !== H * dpr) { cv.width = W * dpr; cv.height = H * dpr; }
+  const g = cv.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, W, H);
+  const src = $("still").hidden ? $("video") : $("still");
+  const vw = src.videoWidth || src.naturalWidth, vh = src.videoHeight || src.naturalHeight;
+  if (!vw) return;
+  const k = Math.min(W / vw, H / vh), ox = (W - vw * k) / 2, oy = (H - vh * k) / 2;
+  const colors = {ok: "#3ecf7a", no: "#ff6b5e", ask: "#ffc845", cand: "#ffffff"};
+  g.font = "600 13px system-ui, sans-serif";
+  for (const t of tracks) {
+    const [x0, y0, x1, y1] = t.box;
+    const x = ox + x0 * vw * k, y = oy + y0 * vh * k, w = (x1 - x0) * vw * k, h = (y1 - y0) * vh * k;
+    const L = labelFor(t), c = colors[L.cls];
+    g.lineWidth = L.cls === "cand" ? 2 : 3;
+    g.setLineDash(L.cls === "cand" ? [6, 4] : []);
+    g.strokeStyle = c; g.strokeRect(x, y, w, h);
+    g.setLineDash([]);
+    const tw = g.measureText(L.text).width + 10, ty = y > 22 ? y - 22 : y;
+    g.fillStyle = "rgba(0,0,0,.72)"; g.fillRect(x, ty, tw, 20);
+    g.fillStyle = c; g.fillText(L.text, x + 5, ty + 14);
+  }
+}
+async function boxLoop() {
+  if (!boxesOn) return;
+  const img = $("still").hidden ? grab(640) : null;
+  if (img) {
+    try {
+      const t0 = performance.now();
+      const r = await fetch("/api/boxes", {method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({image: img, targets: $("targets").value.split("\n"), detector: $("detector").value})});
+      const out = await r.json();
+      if (!r.ok) throw new Error(out.error || r.statusText);
+      if (out.note) throw new Error(out.note);
+      updateTracks(out.boxes);
+      $("boxInfo").textContent = `· ${(1000 / (performance.now() - t0)).toFixed(0)} fps`;
+    } catch (e) {
+      $("error").textContent = "Live boxes stopped: " + e.message;
+      $("boxesOn").checked = false; boxesOn = false; $("boxInfo").textContent = "";
+      return;
+    }
+  }
+  requestAnimationFrame(boxLoop);
+}
+function syncBoxes() {
+  const yolo = $("detector").value === "yolo";
+  $("boxesOn").disabled = !yolo;
+  $("boxesOn").parentElement.style.opacity = yolo ? 1 : .5;
+  if (!yolo && boxesOn) { $("boxesOn").checked = false; boxesOn = false; }
+}
+$("boxesOn").onchange = () => {
+  boxesOn = $("boxesOn").checked;
+  if (boxesOn) { $("error").textContent = ""; boxLoop(); }
+  else { tracks = tracks.filter(t => t.fromCheck); $("boxInfo").textContent = ""; draw(); }
+};
+$("detector").addEventListener("change", syncBoxes);
+window.addEventListener("resize", draw);
+setInterval(draw, 1000);             // let old verdicts fade
 
 // ---------- wiring ----------
 $("liveBtn").onclick = () => setLive(!live);

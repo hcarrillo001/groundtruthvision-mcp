@@ -55,6 +55,7 @@ class Bench:
         self._verifiers: dict = {}
         self._detectors: dict = {}
         self._lock = threading.Lock()      # one check at a time: judges are rate limited
+        self._det_lock = threading.Lock()  # the detector model is shared by checks and live boxes
         self._listeners: list[queue.Queue] = []
         self._n = 0
 
@@ -112,6 +113,21 @@ class Bench:
                 self._detectors[name] = WholeFrameDetector()
         return self._detectors[name]
 
+    # -- live boxes ------------------------------------------------------------------
+    def live_boxes(self, image: bytes, targets: list[str], detector: str = "yolo") -> dict:
+        """Detector only, as fast as it runs, for the boxes drawn over the video.
+        No evaluator and nothing saved: the checks colour the boxes in."""
+        if detector != "yolo":
+            return {"boxes": [], "note": "Live boxes need the YOLO detector."}
+        import io
+        from PIL import Image
+        nouns = [t.strip().split()[-1] for t in targets if t.strip()]
+        t0 = time.perf_counter()
+        det = self.detector("yolo")
+        with self._det_lock:
+            boxes = det.boxes(Image.open(io.BytesIO(image)).convert("RGB"), nouns)
+        return {"boxes": boxes, "seconds": round(time.perf_counter() - t0, 3)}
+
     # -- one check -----------------------------------------------------------------
     def save_frame(self, image: bytes) -> str:
         ext = ".png" if image.startswith(b"\x89PNG") else ".jpg"
@@ -138,33 +154,48 @@ class Bench:
             results = []
             for target in targets:
                 t0 = time.perf_counter()
-                cands = det.detect(drone, target)
+                with self._det_lock:
+                    cands = det.detect(drone, target)
                 det_s = time.perf_counter() - t0
                 self.emit("detect", id=cid, target=target, candidates=len(cands),
-                          seconds=round(det_s, 3), detector=detector)
+                          seconds=round(det_s, 3), detector=detector,
+                          boxes=[c.box for c in cands if c.box])
                 row = {"target": target, "candidates": len(cands), "detect_s": round(det_s, 2)}
                 if not cands:
                     row.update(confirmed=False, match=False, score=0.0,
                                why="the detector found no candidate", seconds=0.0)
                 else:
-                    best = None
+                    best, boxes = None, []
                     for c in cands[:3]:         # a mission checks each candidate in turn
-                        self.emit("ask", id=cid, target=target, model=name)
+                        self.emit("ask", id=cid, target=target, model=name, box=c.box)
+                        # a boxed candidate is judged on its own crop, so two look-alikes in
+                        # one frame get one verdict each
+                        frame_for_judge = crop(frame, c.box) if c.box else c.frame
                         try:
-                            v = ver.verify(c.frame, target)
+                            v = ver.verify(frame_for_judge, target)
                         except Exception as e:  # evaluator down, no key, model missing
                             row.update(confirmed=False, match=False, score=0.0,
                                        why="", error=str(e), seconds=0.0)
                             break
+                        ok = bool(v.match and v.confidence >= CONFIRM_AT)
+                        if c.box:
+                            b = {"box": c.box, "detector_confidence": c.confidence,
+                                 "confirmed": ok, "score": round(v.confidence, 2), "why": v.why,
+                                 "seconds": round(v.seconds, 2), "crop": frame_for_judge}
+                            boxes.append(b)
+                            self.emit("box_verdict", id=cid, target=target, **b)
                         if best is None or v.confidence > best[1].confidence:
                             best = (c, v)
                     if best:
                         c, v = best
                         row.update(confirmed=bool(v.match and v.confidence >= CONFIRM_AT),
                                    match=v.match, score=round(v.confidence, 2), why=v.why,
-                                   seconds=round(v.seconds, 2), model=v.model,
+                                   seconds=round(sum(b["seconds"] for b in boxes) or v.seconds, 2),
+                                   model=v.model,
                                    detection={"confidence": c.confidence, "angle": c.angle,
-                                              "distance_cm": c.distance_cm})
+                                              "distance_cm": c.distance_cm, "box": c.box})
+                        if boxes:
+                            row["boxes"] = boxes
                 self.emit("verdict", id=cid, **row)
                 results.append(row)
             self.emit("done", id=cid, seconds=round(time.perf_counter() - t_all, 2))
@@ -173,6 +204,23 @@ class Bench:
         with open(self.out / "checks.jsonl", "a") as f:
             f.write(json.dumps(rec) + "\n")
         return rec
+
+
+def crop(frame: str, box, pad: float = 0.15) -> str:
+    """Cut a detector's box out of a frame, with some margin, for the judge.
+    Saved next to the frame as <frame>-crop-<n>.jpg."""
+    from PIL import Image
+    im = Image.open(frame).convert("RGB")
+    w, h = im.size
+    x0, y0, x1, y1 = box
+    px, py = (x1 - x0) * pad, (y1 - y0) * pad
+    l, t = max(0, int((x0 - px) * w)), max(0, int((y0 - py) * h))
+    r, b = min(w, int((x1 + px) * w)), min(h, int((y1 + py) * h))
+    if r - l < 8 or b - t < 8:
+        return frame
+    out = Path(frame).with_name(f"{Path(frame).stem}-crop-{uuid.uuid4().hex[:4]}.jpg")
+    im.crop((l, t, r, b)).save(out, quality=90)
+    return str(out)
 
 
 def _handler(bench: Bench):
@@ -233,7 +281,7 @@ def _handler(bench: Bench):
                 bench.unlisten(q)
 
         def do_POST(self):
-            if self.path != "/api/check":
+            if self.path not in ("/api/check", "/api/boxes"):
                 return self._json(404, {"error": "not found"})
             try:
                 n = int(self.headers.get("Content-Length", "0"))
@@ -242,8 +290,12 @@ def _handler(bench: Bench):
                 req = json.loads(self.rfile.read(n))
                 data = req.get("image", "")
                 image = base64.b64decode(data.split(",", 1)[-1])
-                out = bench.check(image, req.get("targets", []), req.get("evaluator", "sim"),
-                                  req.get("model", ""), req.get("detector", "frame"))
+                if self.path == "/api/boxes":
+                    out = bench.live_boxes(image, req.get("targets", []),
+                                           req.get("detector", "yolo"))
+                else:
+                    out = bench.check(image, req.get("targets", []), req.get("evaluator", "sim"),
+                                      req.get("model", ""), req.get("detector", "frame"))
                 self._json(200, out)
             except ValueError as e:
                 self._json(400, {"error": str(e)})

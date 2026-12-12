@@ -22,7 +22,7 @@ import random
 import re
 import time
 from dataclasses import dataclass, field
-from typing import List, Protocol
+from typing import List, Optional, Protocol
 
 
 @dataclass
@@ -33,6 +33,7 @@ class Detection:
     distance_cm: float    # estimated
     frame: str            # path to the frame it was seen in
     ref: object = field(default=None, repr=False)   # sim only: the world object
+    box: Optional[tuple] = None   # (x0, y0, x1, y1) as fractions of the frame; real detectors
 
 
 @dataclass

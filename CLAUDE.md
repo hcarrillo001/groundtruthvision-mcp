@@ -14,7 +14,7 @@ the final mission report. The `SafetyGate` always has the last word on movement.
 - `retrieval.py`: MCP client to retriEVAL (`RetrievalVerifier`)
 - `drone.py`: `Drone` protocol, `SimDrone`, `World` (loaded from `sim/worlds/*.json`)
 - `camera.py`: `CameraDrone`, camera mode (`DRONE_DRIVER=camera`): webcam, video file or photo folder, nothing flies. `camera_test.py` runs a whole mission on it from the command line
-- `oversight.py` + `groundtruthvision_mcp/oversight.py`/`.html` (Oversight): local web page (stdlib server, port 8765) with the browser's camera; checks listed targets live with a chosen evaluator, logs to `runs/oversight/checks.jsonl`
+- `oversight.py` + `groundtruthvision_mcp/oversight.py`/`.html` (Oversight): local web page (stdlib server, port 8765) with the browser's camera; checks listed targets live with a chosen evaluator, logs to `runs/oversight/checks.jsonl`. With YOLO: live boxes over the video (`/api/boxes`), and each box judged on its own crop (`crop()`), green ✓ / red ✗. Missions still judge the whole frame per candidate
 - `tello.py`, `yolo.py`: real Tello driver and YOLO-World detector. **Untested, no hardware yet**
 - `flights.py`: saved missions in `runs/`
 - `tests/`: pytest, with `fake_retrieval_server.py` standing in for retriEVAL
@@ -23,7 +23,7 @@ the final mission report. The `SafetyGate` always has the last word on movement.
 
 ```bash
 pip install -r requirements.txt
-python -m pytest -q        # 43 tests, no network or keys needed
+python -m pytest -q        # 45 tests, no network or keys needed
 python run.py              # MCP over stdio
 ```
 
@@ -44,7 +44,7 @@ The full list is in the `server.py` docstring and the README.
 
 Done:
 - Simulator end to end: scan, verify, approach, report, flight logs.
-- Camera mode: webcam / video / photo folder with `WholeFrameDetector` or YOLO. Folder and video are covered by tests (43 pass); the webcam itself and YOLO on real frames still need a run on the laptop.
+- Camera mode: webcam / video / photo folder with `WholeFrameDetector` or YOLO. Folder and video are covered by tests (45 pass); the webcam itself and YOLO on real frames still need a run on the laptop.
 - retriEVAL integration (candidate checks, `check_claim`, `report_mission`).
 - Tello driver and YOLO-World detector written but never run.
 

@@ -48,3 +48,69 @@ def test_evaluator_errors_are_reported_not_raised(tmp_path):
 def test_needs_a_target(tmp_path):
     with pytest.raises(ValueError):
         Bench(tmp_path).check(PHOTO, ["", "  "], "sim")
+
+
+# ---- boxes: each candidate judged on its own crop ----------------------------------
+
+class TwoBoxYolo:
+    """Stands in for YOLO-World: two backpacks, left and right."""
+    BOXES = [(0.1, 0.2, 0.4, 0.8), (0.6, 0.2, 0.9, 0.8)]
+
+    def detect(self, drone, query):
+        from groundtruthvision_mcp.perception import Detection
+        f = drone.capture()
+        return [Detection("backpack", 0.8, 0, 150, f, box=b) for b in self.BOXES]
+
+    def boxes(self, image, nouns):
+        return [{"label": "backpack", "confidence": 0.8, "box": list(b)} for b in self.BOXES]
+
+
+class CropColourJudge:
+    """Looks at the crop it is given: blue if the blue channel dominates."""
+    model = "crop-colour"
+
+    def __init__(self):
+        self.seen = []
+
+    def verify(self, frame, query, ref=None):
+        from PIL import Image, ImageStat
+        self.seen.append(frame)
+        r, g, b = ImageStat.Stat(Image.open(frame).convert("RGB")).mean
+        ok = ("blue" in query) == (b > r + 25)
+        return Verdict(ok, 0.9 if ok else 0.1, "", 0.1, self.model)
+
+
+def _two_backpacks():
+    import io
+    from PIL import Image
+    im = Image.new("RGB", (200, 100), (230, 225, 215))
+    im.paste((20, 20, 25), (25, 25, 75, 75))       # black, left
+    im.paste((30, 80, 220), (125, 25, 175, 75))    # blue, right
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    return buf.getvalue()
+
+
+def test_each_box_gets_its_own_verdict(tmp_path):
+    b = Bench(tmp_path)
+    b._detectors["yolo"] = TwoBoxYolo()
+    judge = b._verifiers[("crop", "")] = CropColourJudge()
+    events = b.listen()
+    out = b.check(_two_backpacks(), ["blue backpack"], "crop", detector="yolo")
+    (row,) = out["results"]
+    assert row["confirmed"] is True
+    left, right = row["boxes"]
+    assert left["confirmed"] is False and right["confirmed"] is True
+    assert all("-crop-" in f for f in judge.seen)            # judged crops, not the frame
+    kinds = []
+    while not events.empty():
+        kinds.append(events.get()["kind"])
+    assert kinds.count("box_verdict") == 2
+
+
+def test_live_boxes(tmp_path):
+    b = Bench(tmp_path)
+    b._detectors["yolo"] = TwoBoxYolo()
+    out = b.live_boxes(_two_backpacks(), ["blue backpack"], "yolo")
+    assert len(out["boxes"]) == 2 and out["boxes"][0]["label"] == "backpack"
+    assert "note" in b.live_boxes(_two_backpacks(), ["blue backpack"], "frame")
