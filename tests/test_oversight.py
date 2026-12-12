@@ -114,3 +114,16 @@ def test_live_boxes(tmp_path):
     out = b.live_boxes(_two_backpacks(), ["blue backpack"], "yolo")
     assert len(out["boxes"]) == 2 and out["boxes"][0]["label"] == "backpack"
     assert "note" in b.live_boxes(_two_backpacks(), ["blue backpack"], "frame")
+
+
+def test_old_frames_are_pruned(tmp_path, monkeypatch):
+    b = Bench(tmp_path)
+    monkeypatch.setattr(Bench, "KEEP_FRAMES", 3)
+    for i in range(6):
+        p = Path(b.save_frame(PHOTO))
+        p.rename(p.with_name(f"0000{i}-{p.name}"))                     # make the order certain
+        Path(p.with_name(f"0000{i}-{p.stem}-crop-ab.jpg")).write_bytes(b"x")
+    b._prune()
+    names = sorted(f.name for f in (tmp_path / "frames").iterdir())
+    assert len([n for n in names if "-crop-" not in n]) == 3
+    assert all(n.startswith(("00003", "00004", "00005")) for n in names)

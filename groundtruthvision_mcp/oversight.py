@@ -129,11 +129,29 @@ class Bench:
         return {"boxes": boxes, "seconds": round(time.perf_counter() - t0, 3)}
 
     # -- one check -----------------------------------------------------------------
+    KEEP_FRAMES = int(os.environ.get("OVERSIGHT_KEEP_FRAMES", "300"))
+
     def save_frame(self, image: bytes) -> str:
         ext = ".png" if image.startswith(b"\x89PNG") else ".jpg"
         path = self.out / "frames" / f"{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:4]}{ext}"
-        path.write_bytes(image)
+        try:
+            path.write_bytes(image)
+        except OSError as e:
+            if e.errno == 28:
+                raise RuntimeError("The disk is full, so the frame could not be saved. Free some "
+                                   "space, then check again.") from None
+            raise
+        self._prune()
         return str(path)
+
+    def _prune(self):
+        """Keep only the newest frames (and their crops), so a long live session
+        doesn't fill the disk. OVERSIGHT_KEEP_FRAMES sets how many (default 300)."""
+        frames = sorted((f for f in (self.out / "frames").iterdir() if "-crop-" not in f.name),
+                        key=lambda f: f.name)
+        for old in frames[:-self.KEEP_FRAMES] if self.KEEP_FRAMES > 0 else []:
+            for f in old.parent.glob(old.stem + "*"):
+                f.unlink(missing_ok=True)
 
     def check(self, image: bytes, targets: list[str], evaluator: str,
               model: str = "", detector: str = "frame") -> dict:
