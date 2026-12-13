@@ -181,6 +181,15 @@ Reply with JSON only:
 {{"seen": "what you see, a few words", "match": true or false, "confidence": 0.0-1.0, "why": "which part matched or failed"}}"""
 
 
+# Short answers: no description, no reason. Writing is the slow part of a
+# vision model's answer, so this is several times faster; the price is no
+# "why" in the log.
+_SHORT_PROMPT = """Is this in the image: {query}
+Every part must be clearly true: kind of thing, colours, clothing, age, and any
+position ("on a chair"). Lighting can shift colours a little.
+Reply with JSON only: {{"match": true or false, "confidence": 0.0-1.0}}"""
+
+
 class OllamaVerifier:
     """Asks a vision model running locally in Ollama. Install Ollama, then e.g.
     `ollama pull qwen3-vl:4b` (the default: small, about 3.3 GB) and, to
@@ -188,19 +197,26 @@ class OllamaVerifier:
     smaller and faster, gemma3:4b runs well on small GPUs, qwen3-vl:8b or
     qwen2.5vl:7b are more accurate."""
 
-    def __init__(self, model: str | None = None, url: str | None = None, timeout: float = 30):
+    def __init__(self, model: str | None = None, url: str | None = None, timeout: float = 60,
+                 short: bool | None = None):
         self.model = model or os.environ.get("OLLAMA_VISION_MODEL", "qwen3-vl:4b")
         self.url = url or os.environ.get("OLLAMA_URL", "http://localhost:11434/api/chat")
         self.timeout = timeout
+        # OLLAMA_SHORT=1: short answers (faster, no reason given)
+        self.short = os.environ.get("OLLAMA_SHORT", "") == "1" if short is None else short
 
     def verify(self, frame: str, query: str, ref=None) -> Verdict:
         import urllib.request
         with open(frame, "rb") as f:
             image = base64.b64encode(f.read()).decode("ascii")
+        prompt = (_SHORT_PROMPT if self.short else _PROMPT).format(query=query)
+        options = {"temperature": 0}
+        if self.short:
+            options["num_predict"] = 40          # the JSON fits; stop rambling models early
         payload = {"model": self.model, "stream": False, "format": "json",
-                   "messages": [{"role": "user", "content": _PROMPT.format(query=query),
-                                 "images": [image]}],
-                   "options": {"temperature": 0}}
+                   "keep_alive": "30m",          # stay loaded between checks: no slow first look
+                   "messages": [{"role": "user", "content": prompt, "images": [image]}],
+                   "options": options}
         req = urllib.request.Request(self.url, data=json.dumps(payload).encode(),
                                      headers={"Content-Type": "application/json"})
         t0 = time.perf_counter()
@@ -215,7 +231,15 @@ def _parse_verdict(content: str, seconds: float, model: str) -> Verdict:
     try:
         d = json.loads(content[start:end + 1] if start != -1 else content)
     except json.JSONDecodeError:
+        # tiny models (moondream) sometimes just say "Yes." or "No, it's a ..."
+        word = re.match(r"\W*(yes|no)\b", content, flags=re.I)
+        if word:
+            yes = word.group(1).lower() == "yes"
+            return Verdict(yes, 0.75 if yes else 0.25, f"answered: {content[:80]}", seconds, model)
         return Verdict(False, 0.0, f"model did not return JSON: {content[:80]}", seconds, model)
+    if not isinstance(d, dict):
+        return Verdict(False, 0.0, f"model did not return a JSON object: {content[:80]}",
+                       seconds, model)
     try:
         conf = float(d.get("confidence", 0.0) or 0.0)
     except (TypeError, ValueError):

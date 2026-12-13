@@ -129,9 +129,14 @@ black backpack</textarea>
             <option value="qwen3-vl:4b">default, ~3.3 GB</option>
             <option value="gemma3:4b">small GPUs, ~3 GB</option>
             <option value="moondream">tiny and fast, ~1.7 GB</option>
+            <option value="gemma3:4b, moondream">race two models side by side</option>
             <option value="granite3.2-vision">IBM, small</option>
             <option value="qwen3-vl:8b">more accurate, bigger</option>
           </datalist>
+          <label class="hint" style="margin:6px 0 0; cursor:pointer"
+                 title="The judge answers only yes/no and a score: several times faster, but no reason in the log">
+            <input type="checkbox" id="short"> Short answers (faster)</label>
+          <p class="hint" style="margin:4px 0 0">Several models, comma between: each judges the same frame.</p>
         </div>
         <div>
           <label for="detector">Detector</label>
@@ -293,7 +298,7 @@ async function check(image) {
     const r = await fetch("/api/check", {method: "POST", headers: {"Content-Type": "application/json"},
       body: JSON.stringify({image, targets: settledTargets(),
         evaluator: $("evaluator").value, model: $("model").disabled ? "" : $("model").value.trim(),
-        detector: $("detector").value})});
+        detector: $("detector").value, short: $("short").checked})});
     const out = await r.json();
     if (!r.ok) throw new Error(out.error || r.statusText);
   } catch (e) {
@@ -325,6 +330,10 @@ function connect() {
   es.onmessage = (m) => onEvent(JSON.parse(m.data));
 }
 function onEvent(ev) {
+  // several models racing: each target gets one chip / scoreboard row per model
+  if (ev.judge && ev.target) ev.target = `${ev.target} · ${ev.judge}`;
+  if (ev.kind === "frame" && ev.judges && ev.judges.length)
+    ev.targets = ev.targets.flatMap(t => ev.judges.map(j => `${t} · ${j}`));
   addLine(ev);
   if (ev.kind === "frame") {
     if (!boxesOn) tracks = [];

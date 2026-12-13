@@ -58,6 +58,7 @@ class Bench:
         self._det_lock = threading.Lock()  # the detector model is shared by checks and live boxes
         self._listeners: list[queue.Queue] = []
         self._n = 0
+        self._judge = ""                   # model being run, when several judge side by side
         self._gen = 0                      # bumped by cancel(): a running check stops at its next step
 
     def cancel(self):
@@ -82,6 +83,8 @@ class Bench:
 
     def emit(self, kind: str, **data):
         ev = {"kind": kind, "ts": time.time(), **data}
+        if self._judge and "target" in ev:
+            ev["judge"] = self._judge
         for q in list(self._listeners):
             try:
                 q.put_nowait(ev)
@@ -99,14 +102,14 @@ class Bench:
                              + ["eval", "frame"],
                 "log": str(self.out / "checks.jsonl")}
 
-    def verifier(self, name: str, model: str = ""):
-        key = (name, model)
+    def verifier(self, name: str, model: str = "", short: bool = False):
+        key = (name, model) if not short else (name, model, "short")
         if key not in self._verifiers:
             if name == "retrieval":
                 from .server import retrieval_verifier
                 v = retrieval_verifier()
             elif name == "ollama":
-                v = OllamaVerifier(model=model or None)
+                v = OllamaVerifier(model=model or None, short=short)
             elif name == "openai":
                 v = OpenAIVisionVerifier(model=model or None)
             elif name == "sim":
@@ -201,7 +204,7 @@ class Bench:
                 f.unlink(missing_ok=True)
 
     def check(self, image: bytes, targets: list[str], evaluator: str,
-              model: str = "", detector: str = "frame") -> dict:
+              model: str = "", detector: str = "frame", short: bool = False) -> dict:
         from .mission import CONFIRM_AT
         targets = [t.strip() for t in targets if t.strip()][:6]
         if not targets:
@@ -213,13 +216,18 @@ class Bench:
             cid = self._n
             gen = self._gen
             t_all = time.perf_counter()
-            self.emit("frame", id=cid, frame="/frames/" + Path(frame).name,
-                      targets=targets, evaluator=evaluator, detector=detector)
-            ver = self.verifier(evaluator, model)
-            name = getattr(ver, "model", evaluator)
+            # "gemma3:4b, moondream": every model judges every target on the same frame
+            models = [m.strip() for m in model.split(",") if m.strip()][:4] or [""]
+            judges = [getattr(self.verifier(evaluator, m, short), "model", evaluator) for m in models] \
+                if len(models) > 1 else []
+            self.emit("frame", id=cid, frame="/frames/" + Path(frame).name, targets=targets,
+                      evaluator=evaluator, detector=detector, judges=judges)
             results = []
             cancelled = False
-            for target in targets:
+            for m, target in [(m, t) for m in models for t in targets]:
+                ver = self.verifier(evaluator, m, short)
+                name = getattr(ver, "model", evaluator)
+                self._judge = name if judges else ""
                 if gen != self._gen:
                     cancelled = True
                     break
@@ -238,6 +246,8 @@ class Bench:
                 except Exception as e:      # evaluator down, model missing, YOLO not installed
                     row = {"target": target, "candidates": 0, "confirmed": False, "match": False,
                            "score": 0.0, "why": "", "error": str(e), "seconds": 0.0}
+                    if judges:
+                        row["judge"] = name
                     self.emit("verdict", id=cid, **row)
                     results.append(row)
                     continue
@@ -290,8 +300,11 @@ class Bench:
                                               "distance_cm": c.distance_cm, "box": c.box})
                         if boxes:
                             row["boxes"] = boxes
+                if judges:
+                    row["judge"] = name
                 self.emit("verdict", id=cid, **row)
                 results.append(row)
+            self._judge = ""
             self.emit("done", id=cid, seconds=round(time.perf_counter() - t_all, 2),
                       cancelled=cancelled)
         rec = {"id": cid, "t": time.strftime("%Y-%m-%dT%H:%M:%S"), "frame": frame,
@@ -396,7 +409,8 @@ def _handler(bench: Bench):
                                            req.get("detector", "yolo"))
                 else:
                     out = bench.check(image, req.get("targets", []), req.get("evaluator", "sim"),
-                                      req.get("model", ""), req.get("detector", "frame"))
+                                      req.get("model", ""), req.get("detector", "frame"),
+                                      bool(req.get("short")))
                 self._json(200, out)
             except ValueError as e:
                 self._json(400, {"error": str(e)})

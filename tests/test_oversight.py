@@ -186,3 +186,59 @@ def test_changing_targets_stops_a_running_check(tmp_path):
     out = b.check(PHOTO, ["kid with blue pants", "red ball"], "slow", detector="eval")
     assert out["cancelled"] is True
     assert out["results"] == [] and SlowJudge.calls == 2
+
+
+def test_several_models_judge_the_same_frame(tmp_path):
+    """'gemma3:4b, moondream' in the Model box: every model judges every target."""
+    b = Bench(tmp_path)
+
+    class Named:
+        def __init__(self, model, says):
+            self.model, self.says = model, says
+
+        def verify(self, frame, query, ref=None):
+            return Verdict(self.says, 0.9 if self.says else 0.2, "", 0.1, self.model)
+
+    b._verifiers[("x", "big")] = Named("big", True)
+    b._verifiers[("x", "tiny")] = Named("tiny", False)
+    seen = b.listen()
+    out = b.check(PHOTO, ["blue backpack"], "x", model="big, tiny")
+    rows = {r["judge"]: r["confirmed"] for r in out["results"]}
+    assert rows == {"big": True, "tiny": False}
+    events = []
+    while not seen.empty():
+        events.append(seen.get())
+    frame = next(e for e in events if e["kind"] == "frame")
+    assert frame["judges"] == ["big", "tiny"]
+    assert {e["judge"] for e in events if e["kind"] == "verdict"} == {"big", "tiny"}
+
+
+def test_short_answers_and_plain_yes_no(monkeypatch):
+    from groundtruthvision_mcp.perception import OllamaVerifier, _parse_verdict
+    assert _parse_verdict("Yes.", 1, "moondream").match is True
+    v = _parse_verdict("No, it is a red chair.", 1, "moondream")
+    assert v.match is False and v.confidence == 0.25
+    sent = {}
+
+    class Resp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return json.dumps({"message": {"content": '{"match": true, "confidence": 0.8}'}}).encode()
+
+    def fake_urlopen(req, timeout=0):
+        sent.update(json.loads(req.data))
+        return Resp()
+
+    import urllib.request
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    photo = str(ROOT / "sim/photos/blue_backpack.png")
+    v = OllamaVerifier(model="moondream", short=True).verify(photo, "blue backpack")
+    assert v.match and v.confidence == 0.8
+    assert sent["keep_alive"] == "30m" and sent["options"]["num_predict"] == 40
+    assert "describe" not in sent["messages"][0]["content"].lower()
+    assert sent["messages"][0]["content"].startswith("Is this in the image: blue backpack")

@@ -107,7 +107,7 @@ Landing and emergency stop are never refused.
 
 ```bash
 pip install -r requirements.txt
-python -m pytest -q                 # 61 tests, no drone, network or API key needed
+python -m pytest -q                 # 63 tests, no drone, network or API key needed
 python run.py                       # MCP over stdio
 ```
 
@@ -152,6 +152,13 @@ or turn on **Auto**; each target gets confirmed or rejected with its score,
 the reason and how long the check took (that is how long the drone would have
 to hover). You can also check a photo file. Every check is appended to
 `runs/oversight/checks.jsonl`, so you can compare evaluators afterwards.
+
+**Racing models.** Type several Ollama models in the Model box, comma between
+(`gemma3:4b, moondream`): each one judges every target on the same frame, with
+its own chip and scoreboard row, so you see which is right and how fast.
+**Short answers** asks the judge only for yes/no and a score (no description or
+reason), which is much faster; `OLLAMA_SHORT=1` does the same for missions.
+Changing the targets stops a check that is still running.
 
 **Detector.** Two YOLO models, each where it is strongest: a standard YOLO
 (`yolo11s.pt`) for people, animals and the other everyday things it was trained
