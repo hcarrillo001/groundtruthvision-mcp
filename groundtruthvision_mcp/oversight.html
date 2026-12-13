@@ -216,9 +216,20 @@ function syncModel() {
 // ---------- camera ----------
 async function startCamera(deviceId) {
   if (stream) stream.getTracks().forEach(t => t.stop());
+  // macOS sometimes never answers the camera request (camera stuck in another tab
+  // or app, or Chrome waiting to update): say so instead of "Starting…" forever
+  const slow = setTimeout(() => {
+    $("empty").innerHTML = `<div style="text-align:center;max-width:460px;line-height:1.5">
+      The camera isn't answering.<br>Close other tabs or apps using it (Zoom, FaceTime, an older
+      Oversight tab), or quit and reopen Chrome. Still stuck? In Terminal:
+      <code>sudo killall VDCAssistant</code><br><br>
+      <button class="primary" id="retryCam">Try again</button></div>`;
+    $("retryCam").onclick = () => { $("empty").textContent = "Starting the camera…"; startCamera(); };
+  }, 8000);
   try {
     stream = await navigator.mediaDevices.getUserMedia(
       {video: deviceId ? {deviceId: {exact: deviceId}} : {width: {ideal: 1280}}, audio: false});
+    clearTimeout(slow);
     $("video").srcObject = stream;
     $("empty").hidden = true;
     const track = stream.getVideoTracks()[0];
@@ -230,6 +241,7 @@ async function startCamera(deviceId) {
     $("camera").innerHTML = devs.map((d, i) =>
       `<option value="${d.deviceId}" ${d.deviceId === cur ? "selected" : ""}>${esc(d.label || "Camera " + (i + 1))}</option>`).join("");
   } catch (e) {
+    clearTimeout(slow);
     $("empty").textContent = "No camera: " + e.message + ". Allow camera access for this page, or check a photo file.";
   }
 }
