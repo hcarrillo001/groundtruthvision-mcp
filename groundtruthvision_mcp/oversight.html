@@ -160,7 +160,7 @@ black backpack</textarea>
 
   <div class="col">
     <section class="panel">
-      <h2>Scoreboard</h2>
+      <h2>Scoreboard <span class="tools"><button class="small" id="resetBtn">Clear</button></span></h2>
       <table class="score">
         <thead><tr><th>Target</th><th class="num">Confirmed</th><th class="num">Last score</th>
           <th class="num">Avg s</th><th>Last 12</th></tr></thead>
@@ -221,6 +221,10 @@ async function startCamera(deviceId) {
       {video: deviceId ? {deviceId: {exact: deviceId}} : {width: {ideal: 1280}}, audio: false});
     $("video").srcObject = stream;
     $("empty").hidden = true;
+    const track = stream.getVideoTracks()[0];
+    track.onended = () => cameraLost("The camera stopped");
+    track.onmute = () => cameraLost("The camera stopped sending pictures (another app may be using it, or the Mac went to sleep)");
+    track.onunmute = () => { $("empty").hidden = true; };
     const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
     const cur = stream.getVideoTracks()[0].getSettings().deviceId;
     $("camera").innerHTML = devs.map((d, i) =>
@@ -229,13 +233,35 @@ async function startCamera(deviceId) {
     $("empty").textContent = "No camera: " + e.message + ". Allow camera access for this page, or check a photo file.";
   }
 }
+// The camera can stop while the page stays open (another app takes it, the Mac
+// sleeps, the browser updates). Say so plainly and offer a restart, instead of
+// silently checking black frames.
+function cameraLost(why) {
+  $("empty").hidden = false;
+  $("empty").innerHTML = `<div style="text-align:center">${esc(why)}.<br><br>
+    <button class="primary" id="restartCam">Restart camera</button></div>`;
+  $("restartCam").onclick = () => { $("empty").textContent = "Starting the camera…"; startCamera($("camera").value); };
+}
+function cameraOk() {
+  const t = stream && stream.getVideoTracks()[0];
+  return !!t && t.readyState === "live" && !t.muted;
+}
+function isBlack(c) {
+  // average brightness of a 16x16 thumbnail; a working camera is never this dark
+  const t = document.createElement("canvas"); t.width = t.height = 16;
+  const g = t.getContext("2d"); g.drawImage(c, 0, 0, 16, 16);
+  const d = g.getImageData(0, 0, 16, 16).data;
+  let sum = 0; for (let i = 0; i < d.length; i += 4) sum += d[i] + d[i + 1] + d[i + 2];
+  return sum / (16 * 16 * 3) < 6;
+}
 function grab(maxW = 1024) {
   const v = $("video");
-  if (!v.videoWidth) return null;
+  if (!v.videoWidth || !cameraOk()) return null;
   const k = Math.min(1, maxW / v.videoWidth);
   const c = document.createElement("canvas");
   c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
   c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+  if (isBlack(c)) return null;
   return c.toDataURL("image/jpeg", 0.85);
 }
 
@@ -243,11 +269,17 @@ function grab(maxW = 1024) {
 async function check(image) {
   if (busy) return;
   image = image || grab();
-  if (!image) { $("error").textContent = "The camera has no picture yet."; return schedule(); }
+  if (!image) {
+    $("error").textContent = cameraOk()
+      ? "The camera picture is black (lens covered, or the camera is still waking up). Not checking it."
+      : "The camera is not sending pictures. Press Restart camera.";
+    if (!cameraOk()) cameraLost("The camera is not sending pictures");
+    return schedule();
+  }
   busy = true; $("checkBtn").disabled = true; $("error").textContent = "";
   try {
     const r = await fetch("/api/check", {method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({image, targets: $("targets").value.split("\n"),
+      body: JSON.stringify({image, targets: settledTargets(),
         evaluator: $("evaluator").value, model: $("model").disabled ? "" : $("model").value.trim(),
         detector: $("detector").value})});
     const out = await r.json();
@@ -476,7 +508,7 @@ async function boxLoop() {
     try {
       const t0 = performance.now();
       const r = await fetch("/api/boxes", {method: "POST", headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({image: img, targets: $("targets").value.split("\n"), detector: $("detector").value})});
+        body: JSON.stringify({image: img, targets: settledTargets(), detector: $("detector").value})});
       const out = await r.json();
       if (!r.ok) throw new Error(out.error || r.statusText);
       if (out.note) throw new Error(out.note);
@@ -505,14 +537,28 @@ $("detector").addEventListener("change", syncBoxes);
 window.addEventListener("resize", draw);
 setInterval(draw, 1000);             // let old verdicts fade
 
+// ---------- targets ----------
+// Live checks use the targets only once you stop typing (1.5 s) or leave the box,
+// so half-typed words ("kid with whit") are never checked or put on the scoreboard.
+let settled = null, typingTimer = null;
+function readTargets() { return $("targets").value.split("\n").map(t => t.trim()).filter(Boolean); }
+function settledTargets() { if (settled === null) settled = readTargets(); return settled; }
+function settle() { clearTimeout(typingTimer); settled = readTargets(); }
+$("targets").addEventListener("input", () => { clearTimeout(typingTimer); typingTimer = setTimeout(settle, 1500); });
+$("targets").addEventListener("blur", settle);
+
 // ---------- wiring ----------
 $("liveBtn").onclick = () => setLive(!live);
-$("checkBtn").onclick = () => { $("still").hidden = true; check(); };
+$("checkBtn").onclick = () => { settle(); $("still").hidden = true; check(); };
 $("evaluator").onchange = syncModel;
 $("camera").onchange = () => startCamera($("camera").value);
 $("followBtn").onclick = () => { follow = !follow; $("followBtn").textContent = follow ? "Following" : "Paused";
   if (follow) $("feed").scrollTop = $("feed").scrollHeight; };
 $("clearBtn").onclick = () => { $("feed").innerHTML = ""; };
+$("resetBtn").onclick = () => {
+  for (const k in board) delete board[k];
+  $("board").innerHTML = '<tr><td colspan="5" class="hint">No checks yet.</td></tr>';
+};
 $("upload").onchange = () => {
   const f = $("upload").files[0]; if (!f) return;
   setLive(false);
