@@ -27,7 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from .drone import DroneState
-from .perception import (OllamaVerifier, pick_ollama_model, OpenAIVisionVerifier, SimVerifier,
+from .perception import (OllamaVerifier, installed_ollama_models, pick_ollama_model, OpenAIVisionVerifier, SimVerifier,
                          WholeFrameDetector)
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -98,6 +98,7 @@ class Bench:
         default = os.environ.get("DRONE_VERIFIER", "").lower() or default_evaluator()
         return {"evaluators": evaluators, "default_evaluator": default,
                 "ollama_model": pick_ollama_model(),
+                "ollama_models": installed_ollama_models(),   # what you really have
                 "detectors": (["smart", "yolo"] if importlib.util.find_spec("ultralytics") else [])
                              + ["eval", "frame"],
                 "log": str(self.out / "checks.jsonl")}

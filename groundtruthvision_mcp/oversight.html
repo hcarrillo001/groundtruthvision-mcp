@@ -5,169 +5,257 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Oversight · GroundTruthVision</title>
 <style>
+  /* Mission-console look: one dark theme, thin lines, monospaced numbers.
+     Colours keep their meaning everywhere (page, video boxes, log):
+     green = confirmed, red = rejected, amber = checking, blue = reference. */
   :root {
-    --bg: #f4f4f1; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e2e2dd;
-    --ok: #1f7a4d; --ok-bg: #e3f2e9; --no: #b3261e; --no-bg: #fbe8e6; --ask: #8a5a00;
-    --accent: #2f5bd3; --log-bg: #fbfbf9;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg: #121211; --panel: #1c1c1a; --ink: #ecebe6; --muted: #9a9a93; --line: #31312d;
-            --ok: #5cc98d; --ok-bg: #18301f; --no: #f08b80; --no-bg: #3a1e1b; --ask: #e0b04a;
-            --accent: #8aa8ff; --log-bg: #161615; }
+    color-scheme: dark;
+    --bg: #06080b; --panel: #0b0f14; --inset: #070a0e; --line: #1b232d; --line-2: #2a3542;
+    --ink: #e3e9f0; --muted: #73808f; --dim: #48535f;
+    --ok: #3ddc84; --no: #ff5c5c; --ask: #ffb224; --ref: #5aa9ff;
+    --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace;
+    --sans: system-ui, -apple-system, "Helvetica Neue", "Segoe UI", Roboto, sans-serif;
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
   html, body { height: 100%; }
-  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
-         background: var(--bg); color: var(--ink); display: flex; flex-direction: column; }
-  header { padding: 10px 18px; border-bottom: 1px solid var(--line); display: flex;
-           align-items: center; gap: 14px; flex-wrap: wrap; background: var(--panel); }
-  header h1 { font-size: 16px; margin: 0; }
-  .live { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
-  .live i { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
-  .live.on i { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-bg); }
+  body { margin: 0; font: 13px/1.45 var(--sans); background: var(--bg); color: var(--ink);
+         display: flex; flex-direction: column; }
+  /* small uppercase label, used for every heading and field name */
+  .k, label, .panel h2, table.score th {
+    font: 600 10px/1.3 var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+
+  /* ---------- top status bar ---------- */
+  header { display: flex; align-items: stretch; height: 46px; flex: none;
+           border-bottom: 1px solid var(--line); background: var(--panel); }
+  header > * { display: flex; flex-direction: column; justify-content: center; padding: 0 14px;
+               border-right: 1px solid var(--line); min-width: 0; }
+  header h1 { margin: 0; flex-direction: row; align-items: center; gap: 10px; flex: none;
+              font: 600 13px var(--sans); letter-spacing: .28em; }
+  header h1 small { font: 400 10px var(--sans); letter-spacing: .14em; color: var(--muted); }
+  .mark { width: 14px; height: 14px; border: 1.5px solid var(--ink); border-right-color: transparent;
+          border-bottom-color: transparent; position: relative; }
+  .mark::after { content: ""; position: absolute; left: 4px; top: 4px; width: 4px; height: 4px; background: var(--ok); }
+  .live { flex-direction: row; align-items: center; gap: 8px; flex: none;
+          font: 600 11px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--ask); }
+  .live i { width: 7px; height: 7px; border-radius: 50%; background: var(--ask); }
   .live.on { color: var(--ok); }
-  header .sub { color: var(--muted); font-size: 13px; margin-left: auto; }
-  main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(340px, 1fr);
-         gap: 14px; padding: 14px 18px; }
-  @media (max-width: 900px) { main { grid-template-columns: 1fr; } .log { min-height: 360px; } }
-  .col { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
-  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
-  .panel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted);
-              margin: 0 0 8px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
-  .panel h2 .tools { margin-left: auto; display: flex; gap: 6px; text-transform: none; letter-spacing: 0; }
+  .live.on i { background: var(--ok); box-shadow: 0 0 8px var(--ok); animation: pulse 2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  .cell { flex: 0 1 auto; }
+  .cell.grow { flex: 1 1 0; }
+  .cell .v { font: 12px/1.4 var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+             font-variant-numeric: tabular-nums; }
+  .cell .v.hot { color: var(--ok); }
+  header > :last-child { border-right: 0; text-align: right; }
 
-  /* camera */
-  .stage { position: relative; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 4 / 3; }
-  .stage video, .stage img { width: 100%; height: 100%; object-fit: contain; display: block; }
-  .stage img { position: absolute; inset: 0; }
-  .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-  .stage .empty { position: absolute; inset: 0; display: grid; place-items: center; color: #bbb;
-                  text-align: center; padding: 20px; }
-  .chips { position: absolute; left: 10px; top: 10px; right: 10px; display: flex; flex-wrap: wrap; gap: 6px; }
-  .chip { background: rgba(0,0,0,.66); color: #fff; padding: 4px 9px; border-radius: 6px; font-size: 13px;
-          display: inline-flex; gap: 6px; align-items: baseline; border: 1px solid transparent; }
-  .chip.ok { border-color: #5cc98d; } .chip.ok b { color: #7be0a6; }
-  .chip.no { border-color: #f08b80; } .chip.no b { color: #ffaaa0; }
-  .chip.ask b { color: #ffd27a; }
-  .chip small { opacity: .8; font-variant-numeric: tabular-nums; }
-  .status { position: absolute; left: 10px; bottom: 10px; background: rgba(0,0,0,.66); color: #fff;
-            padding: 3px 9px; border-radius: 6px; font-size: 12px; }
+  /* ---------- layout: controls | feed + scoreboard | log ---------- */
+  main { flex: 1; min-height: 0; display: grid; gap: 10px; padding: 10px;
+         grid-template-columns: 268px minmax(0, 1fr) minmax(340px, 28vw); }
+  .col { display: flex; flex-direction: column; gap: 10px; min-height: 0; min-width: 0; }
+  .panel { background: var(--panel); border: 1px solid var(--line); padding: 12px; min-height: 0; }
+  .panel h2 { margin: 0 0 8px; display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+  .panel h2::before { content: ""; width: 6px; height: 1px; background: var(--muted); }
+  .panel h2 .tools { margin-left: auto; display: flex; gap: 6px; }
+  @media (max-width: 1000px) {
+    body { height: auto; }
+    main { grid-template-columns: 1fr; }
+    .stage { aspect-ratio: 4 / 3; flex: none !important; }
+    .log { min-height: 360px; }
+    header { height: auto; flex-wrap: wrap; } header > * { padding: 6px 14px; }
+  }
 
-  .controls { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 8px 10px; margin-top: 10px; }
-  @media (max-width: 1200px) { .controls { grid-template-columns: 1fr 1fr; } }
-  .controls .wide { grid-column: 1 / -1; }
-  label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 3px; }
+  /* ---------- controls (left) ---------- */
+  .rail { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+  .rail label { display: block; margin: 8px 0 4px; }
+  .rail .group > label:first-of-type { margin-top: 0; }
   textarea, select, input[type=text], input[type=number] {
-    width: 100%; font: inherit; color: var(--ink); background: var(--bg);
-    border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
-  textarea { min-height: 58px; resize: vertical; }
-  .buttons { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  button { font: inherit; border: 1px solid var(--line); background: var(--bg); color: var(--ink);
-           padding: 7px 14px; border-radius: 6px; cursor: pointer; }
-  button.small { padding: 3px 9px; font-size: 12px; }
-  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
-  button.stop { background: var(--no); border-color: var(--no); color: #fff; }
-  button:disabled { opacity: .5; cursor: default; }
-  .hint { color: var(--muted); font-size: 12px; }
-  .error { color: var(--no); font-size: 13px; margin-top: 6px; min-height: 1em; white-space: pre-wrap; }
+    width: 100%; font: 12px/1.4 var(--mono); color: var(--ink); background: var(--inset);
+    border: 1px solid var(--line-2); border-radius: 0; padding: 6px 8px; outline: none; }
+  textarea:focus, select:focus, input:focus { border-color: var(--ink); }
+  input:disabled { color: var(--dim); border-color: var(--line); }
+  textarea { min-height: 92px; resize: vertical; display: block; }
+  /* a tick box with its words on one line */
+  .rail label.tick { display: flex; align-items: center; gap: 8px; cursor: pointer; margin: 9px 0 0;
+                font: 12px/1.3 var(--sans); letter-spacing: 0; text-transform: none; color: var(--ink); }
+  label.tick input { accent-color: var(--ink); margin: 0; }
+  label.tick span { color: var(--muted); font: 11px var(--mono); }
+  .two { display: grid; grid-template-columns: 1fr 76px; gap: 8px; }
+  .buttons { display: grid; grid-template-columns: 1fr; gap: 6px; margin-top: auto; }
+  button, a.btn { font: 600 11px/1 var(--sans); letter-spacing: .14em; text-transform: uppercase;
+           border: 1px solid var(--line-2); background: transparent; color: var(--ink);
+           padding: 10px 12px; border-radius: 0; cursor: pointer; text-decoration: none; text-align: center; }
+  button:hover, a.btn:hover { border-color: var(--ink); }
+  button.small, a.btn.small { padding: 4px 7px; font-size: 9px; letter-spacing: .1em; color: var(--muted); }
+  button.small:hover, a.btn.small:hover { color: var(--ink); }
+  button.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  button.stop { background: transparent; border-color: var(--no); color: var(--no); }
+  button:disabled { opacity: .4; cursor: default; }
+  .hint { color: var(--muted); font-size: 11px; line-height: 1.4; margin: 5px 0 0; }
+  .hint u { cursor: pointer; color: var(--ink); text-underline-offset: 3px; }
+  #cadence { font-family: var(--mono); min-height: 1.4em; margin: 0; }
+  .error { color: var(--no); font: 11px/1.45 var(--mono); white-space: pre-wrap; }
+  .error:empty { display: none; }
 
-  /* scoreboard */
-  table.score { width: 100%; border-collapse: collapse; font-size: 13px; }
-  table.score th, table.score td { padding: 5px 6px; border-bottom: 1px solid var(--line); text-align: left; }
-  table.score th { color: var(--muted); font-size: 11px; font-weight: 600; }
-  table.score td.num, table.score th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  /* ---------- camera feed (centre) ---------- */
+  .feedPanel { flex: 1 1 0; display: flex; flex-direction: column; padding: 0; min-height: 260px; }
+  .stage { position: relative; flex: 1 1 0; min-height: 0; background: #000; overflow: hidden; }
+  .stage video, .stage img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .stage img { position: absolute; inset: 0; background: #000; }
+  .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .stage .empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted);
+                  text-align: center; padding: 20px; background: #000; font: 12px/1.5 var(--mono); }
+  .stage .empty code { color: var(--ink); }
+  .stage .empty button { pointer-events: auto; }
+  /* corner brackets of the feed, and a small centre mark */
+  .corner { position: absolute; width: 18px; height: 18px; border: 0 solid rgba(227,233,240,.75); pointer-events: none; }
+  .corner.tl { left: 8px; top: 8px; border-left-width: 1px; border-top-width: 1px; }
+  .corner.tr { right: 8px; top: 8px; border-right-width: 1px; border-top-width: 1px; }
+  .corner.bl { left: 8px; bottom: 8px; border-left-width: 1px; border-bottom-width: 1px; }
+  .corner.br { right: 8px; bottom: 8px; border-right-width: 1px; border-bottom-width: 1px; }
+  .centre { position: absolute; left: 50%; top: 50%; width: 13px; height: 13px; margin: -6px 0 0 -6px;
+            pointer-events: none; opacity: .3;
+            background: linear-gradient(var(--ink), var(--ink)) center / 1px 100% no-repeat,
+                        linear-gradient(var(--ink), var(--ink)) center / 100% 1px no-repeat; }
+  /* one readout per target, top left of the feed */
+  .chips { position: absolute; left: 18px; top: 18px; right: 18px; display: flex; flex-direction: column;
+           align-items: flex-start; gap: 4px; pointer-events: none; }
+  .chip { background: rgba(6,8,11,.78); color: var(--ink); padding: 3px 9px 3px 8px; font: 11px/1.5 var(--mono);
+          display: inline-flex; gap: 8px; align-items: baseline; border-left: 2px solid var(--dim); max-width: 100%; }
+  .chip.ok { border-color: var(--ok); } .chip.ok b { color: var(--ok); }
+  .chip.no { border-color: var(--no); } .chip.no b { color: var(--no); }
+  .chip.ask { border-color: var(--ask); } .chip.ask b { color: var(--ask); }
+  .chip b { font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+  .chip small { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .status, .feedInfo { position: absolute; bottom: 18px; background: rgba(6,8,11,.78); color: var(--ink);
+            padding: 2px 8px; font: 11px/1.5 var(--mono); }
+  .status { left: 18px; max-width: 70%; }
+  .feedInfo { right: 18px; color: var(--muted); letter-spacing: .06em; }
+
+  /* ---------- scoreboard (under the feed) ---------- */
+  .scorePanel { flex: 0 0 auto; max-height: 34%; overflow-y: auto; }
+  table.score { width: 100%; border-collapse: collapse; }
+  table.score th, table.score td { padding: 5px 8px; border-bottom: 1px solid var(--line); text-align: left; }
+  table.score th { padding-top: 0; }
+  table.score td { font: 12px/1.4 var(--mono); font-variant-numeric: tabular-nums; }
+  table.score tr:last-child td { border-bottom: 0; }
+  table.score td.num, table.score th.num { text-align: right; }
+  table.score td.ok { color: var(--ok); } table.score td.no { color: var(--no); }
+  table.score td.hint { font-family: var(--sans); }
   .spark { display: inline-flex; gap: 2px; align-items: flex-end; height: 16px; vertical-align: middle; }
-  .spark i { width: 4px; background: var(--muted); border-radius: 1px; }
+  .spark i { width: 3px; background: var(--muted); }
   .spark i.ok { background: var(--ok); } .spark i.no { background: var(--no); }
 
-  /* live log */
-  .log { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  .feed { flex: 1; min-height: 200px; overflow: auto; background: var(--log-bg); border: 1px solid var(--line);
-          border-radius: 8px; padding: 6px 0; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
-  .line { display: grid; grid-template-columns: 76px 26px 1fr; gap: 6px; padding: 1px 10px; }
-  .line .ts { color: var(--muted); font-variant-numeric: tabular-nums; }
+  /* ---------- live log (right): a terminal-style event stream ---------- */
+  .log { flex: 1; display: flex; flex-direction: column; }
+  .feed { flex: 1; min-height: 200px; overflow: auto; background: var(--inset); border: 1px solid var(--line);
+          padding: 6px 0; font: 11px/1.55 var(--mono); }
+  .line { display: grid; grid-template-columns: 64px 24px 1fr; gap: 6px; padding: 1px 10px; }
+  .line .ts { color: var(--dim); font-variant-numeric: tabular-nums; }
   .line .id { color: var(--muted); }
-  .line.frame { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line); }
+  .line .msg { overflow-wrap: anywhere; color: #b9c3ce; }
+  .line.frame { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
   .line.frame:first-child { margin-top: 0; border-top: 0; }
-  .line .thumb { height: 34px; border-radius: 3px; vertical-align: middle; margin-right: 6px; }
+  .line.frame .msg { color: var(--ink); }
+  .line .thumb { height: 30px; vertical-align: middle; margin-right: 8px; border: 1px solid var(--line-2); }
   .line.ok .msg b { color: var(--ok); } .line.no .msg b { color: var(--no); }
   .line.ask .msg { color: var(--ask); } .line.err .msg { color: var(--no); }
+  .line.done .msg, .line.detect .msg { color: var(--muted); }
   .line .why { color: var(--muted); }
+  #footer { font-family: var(--mono); font-size: 10px; overflow-wrap: anywhere; }
+  /* thin scrollbars to match the lines */
+  * { scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
 </style>
 </head>
 <body>
+<!-- Top status bar. The cells on the right are filled by telemetry() in the script. -->
 <header>
-  <h1 id="appName">Oversight <span style="font-weight:400;color:var(--muted);font-size:13px">GroundTruthVision</span></h1>
+  <h1 id="appName"><span class="mark"></span>OVERSIGHT <small>GROUNDTRUTHVISION</small></h1>
   <span class="live" id="live"><i></i><span>connecting</span></span>
-  <span class="sub">Hold up a target and its look-alike. The log shows every check as it happens.</span>
+  <div class="cell"><span class="k">Mode</span><span class="v" id="tMode">STANDBY</span></div>
+  <div class="cell grow"><span class="k">Evaluator</span><span class="v" id="tEval">—</span></div>
+  <div class="cell grow"><span class="k">Detector</span><span class="v" id="tDet">—</span></div>
+  <div class="cell"><span class="k">Check cadence</span><span class="v" id="tCadence">—</span></div>
+  <div class="cell"><span class="k">Judge / box</span><span class="v" id="tJudge">—</span></div>
+  <div class="cell"><span class="k">Tracking</span><span class="v" id="tFps">—</span></div>
+  <div class="cell"><span class="k">Check</span><span class="v" id="tFrame">—</span></div>
+  <div class="cell"><span class="k" id="tElapsed">T+ 00:00</span><span class="v" id="tClock">--:--:--</span></div>
 </header>
 <main>
+  <!-- left: what to look for, who judges it, and the two start buttons -->
   <div class="col">
-    <section class="panel">
+    <section class="panel rail">
+      <div class="group">
+        <h2>Targets</h2>
+        <textarea id="targets" spellcheck="false">blue backpack
+black backpack</textarea>
+        <p class="hint">One per line. Hold up a target and its look-alike; the log shows every check as it happens.</p>
+      </div>
+      <div class="group">
+        <h2>Judge</h2>
+        <label for="evaluator">Evaluator</label>
+        <select id="evaluator"></select>
+        <label for="model">Model</label>
+        <input type="text" id="model" placeholder="default" list="models">
+        <datalist id="models">
+          <option value="qwen3-vl:2b">smallest Qwen, ~1.9 GB</option>
+          <option value="qwen3-vl:4b">default, ~3.3 GB</option>
+          <option value="gemma3:4b">small GPUs, ~3 GB</option>
+          <option value="moondream">tiny and fast, ~1.7 GB</option>
+          <option value="gemma3:4b, moondream">race two models side by side</option>
+          <option value="granite3.2-vision">IBM, small</option>
+          <option value="qwen3-vl:8b">more accurate, bigger</option>
+        </datalist>
+        <p class="hint">Several models, comma between: each judges the same frame.</p>
+        <label class="tick"
+               title="The judge answers only yes/no and a score: several times faster, but no reason in the log">
+          <input type="checkbox" id="short"> Short answers (faster)</label>
+      </div>
+      <div class="group">
+        <h2>Detector</h2>
+        <select id="detector"></select>
+        <label class="tick" title="Boxes need the YOLO detector: pip install ultralytics">
+          <input type="checkbox" id="boxesOn"> Live boxes <span id="boxInfo"></span></label>
+        <label class="tick"
+               title="Live video: YOLO follows every box, the judge checks one box after another in the background and re-checks every few seconds; each verdict stays on its box as it moves">
+          <input type="checkbox" id="judgeOn"> Live judge (video) <span id="judgeInfo"></span></label>
+      </div>
+      <div class="group">
+        <h2>Source</h2>
+        <div class="two">
+          <div><label for="camera">Camera</label>
+            <select id="camera"><option value="">Default camera</option></select></div>
+          <div><label for="every" title="Pause between checks, in seconds">Pause (s)</label>
+            <input type="number" id="every" value="1" min="0" max="60"></div>
+        </div>
+        <label class="hint" style="letter-spacing:0; text-transform:none; font-weight:400">
+          <input type="file" id="upload" accept="image/*" hidden><u>Check a photo file</u></label>
+      </div>
+      <div class="buttons">
+        <div class="error" id="error"></div>
+        <p class="hint" id="cadence"></p>
+        <button class="primary" id="liveBtn">Start live checks</button>
+        <button id="checkBtn">Check one frame</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- centre: the camera feed with its overlays, and the scoreboard under it -->
+  <div class="col">
+    <section class="panel feedPanel">
       <div class="stage">
         <video id="video" autoplay playsinline muted></video>
         <img id="still" alt="" hidden>
         <canvas id="overlay"></canvas>
         <div class="empty" id="empty">Starting the camera…</div>
+        <i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>
+        <i class="centre"></i>
         <div class="chips" id="chips"></div>
         <div class="status" id="status" hidden></div>
+        <div class="feedInfo" id="feedInfo">NO SIGNAL</div>
       </div>
-      <div class="controls">
-        <div>
-          <label for="targets">Targets, one per line (put the look-alike next to the real one)</label>
-          <textarea id="targets">blue backpack
-black backpack</textarea>
-        </div>
-        <div>
-          <label for="evaluator">Evaluator</label>
-          <select id="evaluator"></select>
-          <label for="model" style="margin-top:6px">Model</label>
-          <input type="text" id="model" placeholder="default" list="models">
-          <datalist id="models">
-            <option value="qwen3-vl:2b">smallest Qwen, ~1.9 GB</option>
-            <option value="qwen3-vl:4b">default, ~3.3 GB</option>
-            <option value="gemma3:4b">small GPUs, ~3 GB</option>
-            <option value="moondream">tiny and fast, ~1.7 GB</option>
-            <option value="gemma3:4b, moondream">race two models side by side</option>
-            <option value="granite3.2-vision">IBM, small</option>
-            <option value="qwen3-vl:8b">more accurate, bigger</option>
-          </datalist>
-          <label class="hint" style="margin:6px 0 0; cursor:pointer"
-                 title="The judge answers only yes/no and a score: several times faster, but no reason in the log">
-            <input type="checkbox" id="short"> Short answers (faster)</label>
-          <p class="hint" style="margin:4px 0 0">Several models, comma between: each judges the same frame.</p>
-        </div>
-        <div>
-          <label for="detector">Detector</label>
-          <select id="detector"></select>
-          <label class="hint" style="margin:6px 0 0; cursor:pointer" title="Boxes need the YOLO detector: pip install ultralytics">
-            <input type="checkbox" id="boxesOn"> Live boxes <span id="boxInfo"></span></label>
-          <label class="hint" style="margin:4px 0 0; cursor:pointer"
-                 title="Live video: YOLO follows every box, the judge checks one box after another in the background and re-checks every few seconds; each verdict stays on its box as it moves">
-            <input type="checkbox" id="judgeOn"> Live judge (video) <span id="judgeInfo"></span></label>
-          <label for="camera" style="margin-top:6px">Camera</label>
-          <select id="camera"><option value="">Default camera</option></select>
-        </div>
-        <div>
-          <label for="every">Pause between checks (s)</label>
-          <input type="number" id="every" value="1" min="0" max="60">
-          <label style="margin-top:6px">&nbsp;</label>
-          <label class="hint" style="cursor:pointer; margin:0">
-            <input type="file" id="upload" accept="image/*" hidden><u>Check a photo file</u></label>
-        </div>
-        <div class="wide buttons">
-          <button class="primary" id="liveBtn">Start live checks</button>
-          <button id="checkBtn">Check one frame</button>
-          <span class="hint" id="cadence"></span>
-        </div>
-      </div>
-      <div class="error" id="error"></div>
     </section>
-  </div>
-
-  <div class="col">
-    <section class="panel">
+    <section class="panel scorePanel">
       <h2>Scoreboard <span class="tools"><button class="small" id="resetBtn">Clear</button></span></h2>
       <table class="score">
         <thead><tr><th>Target</th><th class="num">Confirmed</th><th class="num">Last score</th>
@@ -175,16 +263,20 @@ black backpack</textarea>
         <tbody id="board"><tr><td colspan="5" class="hint">No checks yet.</td></tr></tbody>
       </table>
     </section>
+  </div>
+
+  <!-- right: every event as it happens -->
+  <div class="col">
     <section class="panel log">
       <h2>Live eval log
         <span class="tools">
           <button class="small" id="followBtn">Following</button>
           <button class="small" id="clearBtn">Clear</button>
-          <a href="/api/log" download="checks.jsonl"><button class="small">Download</button></a>
+          <a class="btn small" href="/api/log" download="checks.jsonl">Download</a>
         </span>
       </h2>
       <div class="feed" id="feed"></div>
-      <p class="hint" id="footer" style="margin:6px 0 0"></p>
+      <p class="hint" id="footer"></p>
     </section>
   </div>
 </main>
@@ -212,8 +304,14 @@ async function loadConfig() {
     `<option value="${d}" ${i === 0 ? "selected" : ""}>${dnames[d] || d}</option>`).join("");
   syncBoxes();
   $("model").dataset.ollama = c.ollama_model;
+  // installed Ollama models first in the Model suggestions, marked as installed
+  const have = c.ollama_models || [];
+  if (have.length) $("models").insertAdjacentHTML("afterbegin",
+    have.map(m => `<option value="${esc(m)}">installed</option>`).join(""));
+  $("model").title = have.length ? "Installed in Ollama: " + have.join(", ") : "";
   syncModel();
   $("footer").textContent = "Saved to " + c.log;
+  telemetry();
 }
 function syncModel() {
   const e = $("evaluator").value;
@@ -286,6 +384,12 @@ function grab(maxW = 1024) {
 }
 
 // ---------- checks ----------
+// "Failed to fetch" = the Python program in the Terminal stopped or crashed.
+const SERVER_DOWN = "The Oversight program isn't answering: it stopped or crashed. Look at the Terminal " +
+  "where you started it, run it again (python oversight.py), then reload this page.";
+const serverDown = (e) => e instanceof TypeError;
+let errStreak = 0;                     // evaluator errors in a row (model missing, Ollama off…)
+
 async function check(image) {
   if (busy) return;
   image = image || grab();
@@ -305,8 +409,10 @@ async function check(image) {
     const out = await r.json();
     if (!r.ok) throw new Error(out.error || r.statusText);
   } catch (e) {
-    $("error").textContent = e.message;
-    addLine({kind: "error", ts: Date.now() / 1000, message: e.message});
+    const msg = serverDown(e) ? SERVER_DOWN : e.message;
+    $("error").textContent = msg;
+    addLine({kind: "error", ts: Date.now() / 1000, message: msg});
+    if (serverDown(e) && live) setLive(false);     // don't repeat it every second
   } finally {
     busy = false; $("checkBtn").disabled = false;
     schedule();
@@ -344,6 +450,7 @@ function onEvent(ev) {
     searchTiles = []; refBoxes = [];
     $("chips").innerHTML = ev.targets.map(t =>
       `<span class="chip" data-t="${esc(t)}">${esc(t)} <small>waiting</small></span>`).join("");
+    lastCheckId = ev.id;
     showStatus(`check #${ev.id}…`);
   } else if (ev.kind === "pair") {
     if (ev.geometry !== 0) refBoxes.push({box: ev.reference_box, label: ev.reference});
@@ -361,12 +468,18 @@ function onEvent(ev) {
     showStatus(`#${ev.id} asking ${ev.model} about “${ev.target}”`);
   } else if (ev.kind === "verdict") {
     const ok = ev.confirmed;
+    // the same evaluator error again and again fixes nothing: stop and say why
+    errStreak = ev.error ? errStreak + 1 : 0;
+    if (errStreak >= 2 && live) {
+      setLive(false);
+      $("error").textContent = "Live checks stopped: " + ev.error;
+    }
     setChip(ev.target, ev.error ? "no" : ok ? "ok" : "no",
       ev.error ? "<b>error</b>" : `<b>${ok ? "✓ confirmed" : "✗ rejected"}</b> <small>${(ev.score ?? 0).toFixed(2)} · ${(ev.seconds ?? 0).toFixed(1)} s</small>`);
     score(ev);
   } else if (ev.kind === "done") {
     const gap = lastDone ? ` · ${(ev.ts - lastDone).toFixed(1)} s since last` : "";
-    lastDone = ev.ts;
+    lastDone = ev.ts; lastSecs = ev.seconds;
     showStatus(ev.cancelled ? `#${ev.id} stopped: targets changed` : `#${ev.id} done in ${ev.seconds.toFixed(1)} s`);
     $("cadence").textContent = `last check ${ev.seconds.toFixed(1)} s${gap}`;
   }
@@ -432,7 +545,7 @@ function score(ev) {
   b.n++; if (ev.confirmed) b.ok++; b.secs += ev.seconds || 0; b.last = ev.score || 0;
   b.hist.push({s: ev.score || 0, ok: ev.confirmed}); if (b.hist.length > 12) b.hist.shift();
   $("board").innerHTML = Object.entries(board).map(([t, b]) => `<tr>
-    <td>${esc(t)}</td><td class="num">${b.ok}/${b.n}</td><td class="num">${b.last.toFixed(2)}</td>
+    <td>${esc(t)}</td><td class="num">${b.ok}/${b.n}</td><td class="num ${b.hist.at(-1).ok ? "ok" : "no"}">${b.last.toFixed(2)}</td>
     <td class="num">${(b.secs / b.n).toFixed(1)}</td>
     <td><span class="spark" title="score per check; green = confirmed">${b.hist.map(h =>
       `<i class="${h.ok ? "ok" : "no"}" style="height:${Math.max(2, Math.round(h.s * 16))}px"></i>`).join("")}</span></td></tr>`).join("");
@@ -501,46 +614,58 @@ function draw() {
   const vw = src.videoWidth || src.naturalWidth, vh = src.videoHeight || src.naturalHeight;
   if (!vw) return;
   const k = Math.min(W / vw, H / vh), ox = (W - vw * k) / 2, oy = (H - vh * k) / 2;
-  const colors = {ok: "#3ecf7a", no: "#ff6b5e", ask: "#ffc845", cand: "#ffffff"};
-  g.font = "600 13px system-ui, sans-serif";
+  const colors = {ok: "#3ddc84", no: "#ff5c5c", ask: "#ffb224", cand: "#e3e9f0", ref: "#5aa9ff"};
+  g.font = '11px ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace';
+  g.textBaseline = "middle";
+  // a box from the server is [x0, y0, x1, y1] as fractions of the picture: turn it into pixels
+  const px = (b) => [ox + b[0] * vw * k, oy + b[1] * vh * k, (b[2] - b[0]) * vw * k, (b[3] - b[1]) * vh * k];
+  // four corner brackets around a rectangle
+  const brackets = (x, y, w, h) => {
+    const n = Math.max(6, Math.min(18, w / 4, h / 4));
+    g.beginPath();
+    g.moveTo(x, y + n); g.lineTo(x, y); g.lineTo(x + n, y);
+    g.moveTo(x + w - n, y); g.lineTo(x + w, y); g.lineTo(x + w, y + n);
+    g.moveTo(x + w, y + h - n); g.lineTo(x + w, y + h); g.lineTo(x + w - n, y + h);
+    g.moveTo(x + n, y + h); g.lineTo(x, y + h); g.lineTo(x, y + h - n);
+    g.stroke();
+  };
+  // a small label: dark plate, coloured edge on the left, coloured text
+  const tag = (text, x, y, color) => {
+    const tw = g.measureText(text).width + 14;
+    x = Math.max(0, Math.min(x, W - tw)); y = Math.max(0, Math.min(y, H - 16));
+    g.fillStyle = "rgba(6,8,11,.82)"; g.fillRect(x, y, tw, 16);
+    g.fillStyle = color; g.fillRect(x, y, 2, 16);
+    g.fillText(text, x + 8, y + 8.5);
+  };
   // the evaluator's search: every tile it looked at, newest brightest
-  g.setLineDash([4, 4]);
   searchTiles.forEach((t, i) => {
-    const [x0, y0, x1, y1] = t.box, fresh = i >= searchTiles.length - 5;
-    g.globalAlpha = fresh ? 0.95 : 0.35;
-    g.lineWidth = t.match && t.score >= 0.5 ? 2.5 : 1.5;
-    g.strokeStyle = t.match && t.score >= 0.5 ? "#ffc845" : "#9aa3b5";
-    g.strokeRect(ox + x0 * vw * k, oy + y0 * vh * k, (x1 - x0) * vw * k, (y1 - y0) * vh * k);
-    if (fresh) {
-      g.fillStyle = "rgba(0,0,0,.6)";
-      g.fillRect(ox + x0 * vw * k + 2, oy + y1 * vh * k - 18, 40, 16);
-      g.fillStyle = "#fff"; g.font = "11px system-ui, sans-serif";
-      g.fillText(t.score.toFixed(2), ox + x0 * vw * k + 6, oy + y1 * vh * k - 6);
-      g.font = "600 13px system-ui, sans-serif";
-    }
+    const [x, y, w, h] = px(t.box), fresh = i >= searchTiles.length - 5;
+    const hit = t.match && t.score >= 0.5;
+    g.globalAlpha = fresh ? 0.95 : 0.3;
+    g.strokeStyle = hit ? colors.ask : "#8a97a6";
+    g.lineWidth = 1; g.setLineDash([3, 4]); g.strokeRect(x, y, w, h); g.setLineDash([]);
+    if (hit) { g.lineWidth = 2; brackets(x, y, w, h); }
+    if (fresh) tag(t.score.toFixed(2), x + 3, y + h - 19, hit ? colors.ask : "#aab4c0");
   });
-  g.globalAlpha = 1; g.setLineDash([]);
+  g.globalAlpha = 1;
   // reference objects of a relationship ("…on top of a chair"): blue, dashed
   for (const r of refBoxes) {
-    const [x0, y0, x1, y1] = r.box;
-    const x = ox + x0 * vw * k, y = oy + y0 * vh * k;
-    g.setLineDash([8, 5]); g.lineWidth = 2; g.strokeStyle = "#6fa8ff";
-    g.strokeRect(x, y, (x1 - x0) * vw * k, (y1 - y0) * vh * k); g.setLineDash([]);
-    const t = "reference: " + r.label, tw = g.measureText(t).width + 10, by = oy + y1 * vh * k;
-    g.fillStyle = "rgba(0,0,0,.72)"; g.fillRect(x, by - 20, tw, 20);
-    g.fillStyle = "#6fa8ff"; g.fillText(t, x + 5, by - 6);
+    const [x, y, w, h] = px(r.box);
+    g.strokeStyle = colors.ref; g.lineWidth = 1.5;
+    g.setLineDash([8, 5]); g.strokeRect(x, y, w, h); g.setLineDash([]);
+    tag("REF · " + r.label.toUpperCase(), x, y + h - 16, colors.ref);
   }
+  // tracked boxes: a faint outline, bright corner brackets, and a label above
   for (const t of tracks) {
-    const [x0, y0, x1, y1] = t.box;
-    const x = ox + x0 * vw * k, y = oy + y0 * vh * k, w = (x1 - x0) * vw * k, h = (y1 - y0) * vh * k;
-    const L = labelFor(t), c = colors[L.cls];
-    g.lineWidth = L.cls === "cand" ? 2 : 3;
-    g.setLineDash(L.cls === "cand" ? [6, 4] : []);
-    g.strokeStyle = c; g.strokeRect(x, y, w, h);
-    g.setLineDash([]);
-    const tw = g.measureText(L.text).width + 10, ty = y > 22 ? y - 22 : y;
-    g.fillStyle = "rgba(0,0,0,.72)"; g.fillRect(x, ty, tw, 20);
-    g.fillStyle = c; g.fillText(L.text, x + 5, ty + 14);
+    const [x, y, w, h] = px(t.box);
+    const L = labelFor(t), c = colors[L.cls], judged = L.cls === "ok" || L.cls === "no";
+    if (L.cls === "ok") { g.globalAlpha = 0.07; g.fillStyle = c; g.fillRect(x, y, w, h); }
+    g.strokeStyle = c;
+    g.globalAlpha = judged ? 0.55 : 0.4; g.lineWidth = 1;
+    g.setLineDash(judged ? [] : [4, 4]); g.strokeRect(x, y, w, h); g.setLineDash([]);
+    g.globalAlpha = 1; g.lineWidth = L.cls === "cand" ? 1.5 : 2.5;
+    brackets(x, y, w, h);
+    tag(L.text.toUpperCase(), x, y > 20 ? y - 19 : y + 3, c);
   }
 }
 async function boxLoop() {
@@ -601,8 +726,11 @@ async function judgeLoop() {
     $("judgeInfo").textContent = `· ${out.seconds.toFixed(1)} s per box`;
   } catch (e) {
     verdicts[target] = before || {state: "no", score: 0, at: Date.now()};
-    $("error").textContent = "Live judge: " + e.message;
-    await new Promise(res => setTimeout(res, 2000));
+    // server gone, or the evaluator can't answer (model missing): stop, don't loop
+    $("error").textContent = "Live judge stopped: " + (serverDown(e) ? SERVER_DOWN : e.message);
+    judgeOn = false; $("judgeOn").checked = false; $("judgeInfo").textContent = "";
+    draw();
+    return;
   }
   draw();
   setTimeout(judgeLoop, 0);
@@ -648,6 +776,37 @@ function cancelCheck() { fetch("/api/cancel", {method: "POST"}).catch(() => {});
 $("targets").addEventListener("input", () => { clearTimeout(typingTimer); typingTimer = setTimeout(settle, 1500); });
 $("targets").addEventListener("blur", settle);
 settled = readTargets();
+
+// ---------- top status bar ----------
+// Re-read everything twice a second and write it into the bar. Cheap, and the
+// bar can never get out of step with the controls.
+const openedAt = Date.now();
+let lastCheckId = null, lastSecs = null;
+const two = (n) => String(n).padStart(2, "0");
+function telemetry() {
+  const mode = judgeOn ? "LIVE JUDGE" : live ? "LIVE CHECKS" : busy ? "CHECKING" : boxesOn ? "TRACKING" : "STANDBY";
+  $("tMode").textContent = mode;
+  $("tMode").className = mode === "STANDBY" ? "v" : "v hot";
+  // evaluator and model ("Ollama (local) · gemma3:4b")
+  const picked = (sel) => sel.selectedOptions[0] ? sel.selectedOptions[0].textContent : "—";
+  const model = $("model").disabled ? "" : ($("model").value.trim() || $("model").placeholder);
+  $("tEval").textContent = picked($("evaluator")) + (model ? " · " + model : "") + ($("short").checked ? " · short" : "");
+  $("tDet").textContent = picked($("detector"));
+  $("tCadence").textContent = `every ${+$("every").value} s` + (lastSecs === null ? "" : ` · last ${lastSecs.toFixed(1)} s`);
+  // the two live loops write "· 12 fps" and "· 1.4 s per box" next to their tick boxes: reuse that text
+  $("tJudge").textContent = $("judgeInfo").textContent.replace("· ", "").replace(" per box", "") || "—";
+  $("tFps").textContent = $("boxInfo").textContent.replace("· ", "") || "—";
+  $("tFrame").textContent = lastCheckId === null ? "—" : "#" + lastCheckId;
+  // clock, and time since the page was opened
+  const d = new Date(), up = Math.floor((Date.now() - openedAt) / 1000);
+  $("tClock").textContent = `${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
+  $("tElapsed").textContent = `T+ ${two(Math.floor(up / 60))}:${two(up % 60)}`;
+  // bottom right of the feed: what the picture is
+  const v = $("video");
+  $("feedInfo").textContent = !$("still").hidden ? "PHOTO FILE" :
+    cameraOk() && v.videoWidth ? `CAM · ${v.videoWidth}×${v.videoHeight}` : "NO SIGNAL";
+}
+setInterval(telemetry, 500);
 
 // ---------- wiring ----------
 $("liveBtn").onclick = () => setLive(!live);
