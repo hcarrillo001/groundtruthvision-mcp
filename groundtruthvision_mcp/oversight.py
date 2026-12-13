@@ -172,7 +172,7 @@ class Bench:
             return {"boxes": [], "note": "Live boxes need the YOLO or Smart detector."}
         import io
         from PIL import Image
-        nouns = [t for t in targets if t.strip()]
+        nouns = split_targets(targets)
         t0 = time.perf_counter()
         det = self.detector("yolo")
         with self._det_lock:
@@ -237,7 +237,7 @@ class Bench:
     def check(self, image: bytes, targets: list[str], evaluator: str,
               model: str = "", detector: str = "frame", short: bool = False) -> dict:
         from .mission import CONFIRM_AT
-        targets = [t.strip() for t in targets if t.strip()][:6]
+        targets = split_targets(targets)[:6]
         if not targets:
             raise ValueError("Add at least one target, e.g. blue backpack.")
         frame = self.save_frame(image)
@@ -347,7 +347,7 @@ class Bench:
 
 
 from .perception import crop_frame as crop  # noqa: E402  (kept for callers)
-from .perception import presence  # noqa: E402
+from .perception import presence, split_targets  # noqa: E402
 
 
 class _Cancelled(Exception):

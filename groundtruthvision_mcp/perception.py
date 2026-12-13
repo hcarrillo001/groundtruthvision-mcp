@@ -300,6 +300,24 @@ def _parse_verdict(content: str, seconds: float, model: str) -> Verdict:
     return Verdict(_as_bool(d.get("match")), max(0.0, min(1.0, conf)), why, seconds, model)
 
 
+def split_targets(targets) -> list:
+    """One target per thing. "man with glasses and kid with blue pants" is two
+    targets, each judged on its own box; "shirt with blue and red letters" stays
+    one, because what follows "and" isn't a thing a detector can box."""
+    from .yolo import COCO, target_class
+    out = []
+    for raw in targets:
+        t = " ".join(str(raw).strip().rstrip(".,;").split())
+        if not t:
+            continue
+        parts = [p.strip() for p in re.split(r"\s+and\s+|\s*[,;]\s*", t) if p.strip()]
+        if len(parts) > 1 and all(target_class(p) in COCO for p in parts):
+            out.extend(parts)
+        else:
+            out.append(t)
+    return out
+
+
 def presence(v) -> float:
     """How likely the target is there, 0-1, from a verdict.
 

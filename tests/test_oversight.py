@@ -285,3 +285,15 @@ def test_missing_ollama_model_says_what_to_do(monkeypatch):
     with pytest.raises(RuntimeError) as e:
         v.verify(str(ROOT / "sim/photos/blue_backpack.png"), "blue backpack")
     assert "qwen3-vl:4b" in str(e.value) and "gemma3:4b" in str(e.value)
+
+
+def test_two_things_in_one_line_become_two_targets(tmp_path):
+    from groundtruthvision_mcp.perception import split_targets
+    assert split_targets(["man with glasses and kid with blue pants."]) == \
+        ["man with glasses", "kid with blue pants"]
+    one = "kid with white shirt with letters blue and red"
+    assert split_targets([one, " ", "backpack on top of a chair"]) == [one, "backpack on top of a chair"]
+    b = Bench(tmp_path)
+    b._verifiers[("colour", "")] = ColourJudge()
+    out = b.check(PHOTO, ["blue backpack and black backpack"], "colour")
+    assert [r["target"] for r in out["results"]] == ["blue backpack", "black backpack"]
