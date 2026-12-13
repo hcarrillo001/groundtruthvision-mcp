@@ -41,6 +41,14 @@
           border-bottom-color: transparent !important; }
   .mark::after { background: var(--acc) !important; box-shadow: 0 0 8px var(--acc); }
   header h1 { letter-spacing: .42em !important; }
+  /* targets: one box each */
+  .trow { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+  .trow b { font: 600 10px var(--mono); color: var(--acc); width: 18px; flex: none; }
+  .trow input { flex: 1; min-width: 0; }
+  .trow button { padding: 6px 8px; border-color: transparent; color: var(--muted); }
+  .trow button:hover { color: var(--no); }
+  #addTarget { width: 100%; border-style: dashed; color: var(--muted); padding: 8px; }
+  #addTarget:hover { color: var(--acc); border-color: var(--acc); }
   /* the one main button */
   #mainBtn { width: 100%; margin-top: 10px; padding: 13px 12px; background: transparent; color: var(--acc);
              border: 1px solid var(--acc); box-shadow: 0 0 14px #7fe9ff33, inset 0 0 14px #7fe9ff14; }
@@ -222,9 +230,11 @@
     <section class="panel rail">
       <div class="group">
         <h2>Targets</h2>
-        <textarea id="targets" spellcheck="false">blue backpack
+        <!-- one box per target; the hidden textarea keeps them as lines for the script -->
+        <textarea id="targets" hidden>blue backpack
 black backpack</textarea>
-        <p class="hint">Describe what to find. One per line.</p>
+        <div id="targetList"></div>
+        <button id="addTarget" title="Add another target (or press Enter in a target)">+ Target</button>
         <div class="error" id="error"></div>
         <button class="primary" id="mainBtn">Pause evals</button>
       </div>
@@ -835,6 +845,38 @@ function cancelCheck() { fetch("/api/cancel", {method: "POST"}).catch(() => {});
 $("targets").addEventListener("input", () => { clearTimeout(typingTimer); typingTimer = setTimeout(settle, 1500); });
 $("targets").addEventListener("blur", settle);
 settled = readTargets();
+
+// One input box per target. The boxes write into the hidden #targets textarea
+// (one line each), which the rest of the script reads.
+function targetBoxes() { return [...document.querySelectorAll("#targetList input")]; }
+function syncTargets() {
+  $("targets").value = targetBoxes().map(i => i.value.trim()).filter(Boolean).join("\n");
+  $("targets").dispatchEvent(new Event("input"));
+}
+function addTargetBox(text = "", focus = false) {
+  const row = document.createElement("div");
+  row.className = "trow";
+  row.innerHTML = `<b></b><input type="text" spellcheck="false" placeholder="e.g. kid with blue pants">` +
+                  `<button title="Remove this target">✕</button>`;
+  const input = row.querySelector("input");
+  input.value = text;
+  input.oninput = syncTargets;
+  input.onblur = settle;
+  input.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); addTargetBox("", true); } };
+  row.querySelector("button").onclick = () => {
+    row.remove();
+    if (!targetBoxes().length) addTargetBox();
+    numberTargets(); syncTargets(); settle();
+  };
+  $("targetList").appendChild(row);
+  numberTargets();
+  if (focus) input.focus();
+}
+function numberTargets() {
+  document.querySelectorAll("#targetList .trow b").forEach((b, i) => b.textContent = "T" + (i + 1));
+}
+$("addTarget").onclick = () => addTargetBox("", true);
+readTargets().forEach(t => addTargetBox(t));
 
 // ---------- top status bar ----------
 // Re-read everything twice a second and write it into the bar. Cheap, and the
