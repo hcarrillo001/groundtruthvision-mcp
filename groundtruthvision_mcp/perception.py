@@ -168,7 +168,9 @@ _PROMPT = """You are checking an image from a drone's camera for: {query}
    (baby, kid, teen, adult), clothing and colours, what they are doing. For an
    animal: species, breed if clear, size, fur or feather colour.
 2. Then check each part of "{query}" on its own against what you saw: the kind
-   of thing, each colour, each item of clothing, age, species or breed.
+   of thing, each colour, each item of clothing, age, species or breed, and
+   any relationship or position ("on top of a chair", "next to the door",
+   "holding a ball"): both things must be visible and placed that way.
 3. It matches only if every part is clearly true. If a part can't be seen (too
    dark, blurry, cut off), it does not match.
 Colours: judge the colour the thing really is. Indoor light can make grey look

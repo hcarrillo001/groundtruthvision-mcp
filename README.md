@@ -9,6 +9,26 @@ camera really shows before the drone acts on it or reports it.
 
 It runs in a **simulator today** and is built to swap in a **Tello EDU**.
 
+## What it's for
+
+**Plain detection names things. GroundTruthVision finds the thing you
+described, and proves it.**
+
+A detector says "backpack at (x, y)". It can't tell which backpack, what it's
+on, or whether it's the one you meant. GroundTruthVision takes the whole
+description and checks every part of it:
+
+| You ask for | Plain detection | GroundTruthVision |
+|---|---|---|
+| "blue backpack" | any backpack | each backpack judged; the black one rejected |
+| "kid in a grey shirt" | any person | the person boxed, then age and shirt colour checked |
+| "backpack on top of a chair" | backpacks and chairs, unrelated | both found, the pair checked for position, the judge shown both |
+| "the toy drone" | nothing (not one of its classes) | the evaluator searches for it itself, zooming in |
+| "found it" in a report | no way to check | every claim checked against the frames and flight log |
+
+Every find comes with its evidence: the frame, the score, and the judge's
+reason. A detector is fast and fooled easily; the evaluator decides.
+
 ## The idea
 
 > "Find the blue backpack."
@@ -87,7 +107,7 @@ Landing and emergency stop are never refused.
 
 ```bash
 pip install -r requirements.txt
-python -m pytest -q                 # 55 tests, no drone, network or API key needed
+python -m pytest -q                 # 59 tests, no drone, network or API key needed
 python run.py                       # MCP over stdio
 ```
 

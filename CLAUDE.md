@@ -5,6 +5,15 @@ A fast detector finds candidates; **retriEVAL** (separate repo,
 `hcarrillo001/retrieval-mcp`) verifies what the camera really shows and checks
 the final mission report. The `SafetyGate` always has the last word on movement.
 
+## Purpose (guides every design choice)
+
+Plain detection names things ("backpack"). GroundTruthVision finds **the thing
+the user described** and proves it: attributes ("blue", "kid in a grey shirt"),
+relationships ("backpack on top of a chair"), things no detector has a class
+for ("the toy drone"), each with evidence. Detectors only propose; the
+evaluator decides. Prefer changes that make descriptions richer, decisions
+better evidenced, or proposals cheaper.
+
 ## Layout
 
 - `groundtruthvision_mcp/server.py`: MCP tools; `_build()` picks driver, detector and verifier from env vars
@@ -17,6 +26,7 @@ the final mission report. The `SafetyGate` always has the last word on movement.
 - `oversight.py` + `groundtruthvision_mcp/oversight.py`/`.html` (Oversight): local web page (stdlib server, port 8765) with the browser's camera; checks listed targets live with a chosen evaluator, logs to `runs/oversight/checks.jsonl`. With YOLO: live boxes over the video (`/api/boxes`), and each box judged on its own crop (`crop()`), green ✓ / red ✗. Missions still judge the whole frame per candidate
 - `yolo.py`: hybrid detector: standard YOLO (`yolo11s.pt`, COCO classes: people, animals, everyday objects) plus YOLO-World for other words; `target_class()` maps "kid in grey shirt" -> person, "puppy" -> dog. COCO path verified on real photos; YOLO-World path needs CLIP (downloads on first use)
 - `evalsearch.py`: recognition by evaluation. `EvalSearchDetector` finds a target with the evaluator alone (zooms into the best of 5 overlapping tiles while the score rises; final box = union of equally good final tiles). `SmartDetector`: YOLO + judge first, eval search when YOLO fails or doesn't know the class. Candidates carry their verdict in `ref` so missions/Oversight don't judge twice. Tested with stand-in judges only so far
+- `relations.py`: relationships ("backpack on top of a chair"): `parse_relation()` splits subject / relation / reference; `geometry()` rules out impossible pairs instantly; `RelationDetector` judges a crop holding both boxes (or a wide crop when the reference can't be boxed, e.g. "the floor"). Used first by `SmartDetector` when the target has a relationship
 - `tello.py`: real Tello driver. **Untested, no hardware yet**
 - `flights.py`: saved missions in `runs/`
 - `tests/`: pytest, with `fake_retrieval_server.py` standing in for retriEVAL
@@ -25,7 +35,7 @@ the final mission report. The `SafetyGate` always has the last word on movement.
 
 ```bash
 pip install -r requirements.txt
-python -m pytest -q        # 55 tests, no network or keys needed
+python -m pytest -q        # 59 tests, no network or keys needed
 python run.py              # MCP over stdio
 ```
 
@@ -46,7 +56,7 @@ The full list is in the `server.py` docstring and the README.
 
 Done:
 - Simulator end to end: scan, verify, approach, report, flight logs.
-- Camera mode: webcam / video / photo folder with `WholeFrameDetector` or YOLO. Folder and video are covered by tests (55 pass); the webcam itself and YOLO on real frames still need a run on the laptop.
+- Camera mode: webcam / video / photo folder with `WholeFrameDetector` or YOLO. Folder and video are covered by tests (59 pass); the webcam itself and YOLO on real frames still need a run on the laptop.
 - retriEVAL integration (candidate checks, `check_claim`, `report_mission`).
 - Tello driver and YOLO-World detector written but never run.
 

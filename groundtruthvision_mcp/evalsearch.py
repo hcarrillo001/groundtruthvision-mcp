@@ -131,18 +131,31 @@ class SmartDetector:
     Every candidate it returns has already been judged (`ref["verdict"]`), so
     missions and Oversight don't judge it twice."""
 
-    def __init__(self, verifier, yolo=None, on_step=None, on_candidate=None, confirm_at: float = 0.7):
+    def __init__(self, verifier, yolo=None, on_step=None, on_candidate=None, on_pair=None,
+                 confirm_at: float = 0.7):
         self.verifier, self.yolo = verifier, yolo
         self.search = EvalSearchDetector(verifier, on_step=on_step)
         self.on_candidate = on_candidate      # on_candidate(detection, verdict): YOLO box judged
+        self.on_pair = on_pair                # on_pair(subject_box, reference_box, geometry)
         self.confirm_at = confirm_at
         self.route = ""                       # "yolo" or "eval": how the last target was found
         self.rejected: list = []              # YOLO boxes the judge turned down, last detect
 
     def detect(self, drone, query: str) -> List[Detection]:
+        from .relations import RelationDetector, parse_relation
         from .yolo import COCO, target_class
         self.rejected = []
-        if self.yolo is not None and target_class(query) in COCO:
+        if self.yolo is not None and parse_relation(query):
+            # "backpack on top of a chair": both things boxed, geometry, judge sees both
+            rel = RelationDetector(self.yolo, self.verifier, on_pair=self.on_pair,
+                                   on_candidate=self.on_candidate, confirm_at=self.confirm_at)
+            found = rel.detect(drone, query)
+            if found and found[0].ref["verdict"].match and \
+                    found[0].ref["verdict"].confidence >= self.confirm_at:
+                self.route = "relation"
+                return found[:1]
+            self.rejected = found
+        elif self.yolo is not None and target_class(query) in COCO:
             for d in self.yolo.detect(drone, query)[:3]:
                 img = crop_frame(d.frame, d.box) if d.box else d.frame
                 v = self.verifier.verify(img, query)

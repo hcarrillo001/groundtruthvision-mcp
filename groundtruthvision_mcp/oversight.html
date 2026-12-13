@@ -284,10 +284,13 @@ function onEvent(ev) {
   addLine(ev);
   if (ev.kind === "frame") {
     if (!boxesOn) tracks = [];
-    searchTiles = [];
+    searchTiles = []; refBoxes = [];
     $("chips").innerHTML = ev.targets.map(t =>
       `<span class="chip" data-t="${esc(t)}">${esc(t)} <small>waiting</small></span>`).join("");
     showStatus(`check #${ev.id}…`);
+  } else if (ev.kind === "pair") {
+    if (ev.geometry !== 0) refBoxes.push({box: ev.reference_box, label: ev.reference});
+    draw();
   } else if (ev.kind === "search") {
     searchTiles.push({box: ev.box, score: ev.score, match: ev.match, level: ev.level, at: Date.now()});
     showStatus(`#${ev.id} evals zooming in on “${ev.target}” · level ${ev.level} · ${ev.score.toFixed(2)}`);
@@ -331,10 +334,17 @@ function addLine(ev) {
     else {
       cls = ev.confirmed ? "ok" : "no";
       const how = ev.route === "eval" ? ` · found by evals in ${ev.search_calls} looks` :
+                  ev.route === "relation" ? " · found by YOLO + geometry + judge" :
                   ev.route === "yolo" ? " · found by YOLO" : "";
       msg = `${esc(ev.target)} · <b>${ev.confirmed ? "✓ CONFIRMED" : "✗ REJECTED"}</b> score ${(ev.score ?? 0).toFixed(2)}${how}` +
             ` · ${(ev.seconds ?? 0).toFixed(1)} s <span class="why">— ${esc(ev.why)}</span>`;
     }
+  } else if (ev.kind === "pair") {
+    const fits = ev.geometry === null ? "can't tell from the picture, judge decides" :
+                 ev.geometry > 0 ? "fits" : "doesn't fit, skipped";
+    cls = ev.geometry === 0 ? "no" : "";
+    msg = `${esc(ev.target)} · ${esc(ev.subject)} at ${Math.round((ev.box[0] + ev.box[2]) * 50)}% ${esc(ev.relation)} ` +
+          `${esc(ev.reference)} at ${Math.round((ev.reference_box[0] + ev.reference_box[2]) * 50)}% · geometry ${fits}`;
   } else if (ev.kind === "search") {
     cls = ev.match && ev.score >= 0.5 ? "ok" : "";
     msg = `${esc(ev.target)} · evals look ${ev.level === 0 ? "at the whole frame" : "closer (level " + ev.level + ")"}` +
@@ -367,7 +377,7 @@ function score(ev) {
 // ---------- live boxes ----------
 // tracks: boxes from the detector, matched frame to frame by overlap so a box
 // keeps the verdict the evaluator gave it while it moves.
-let boxesOn = false, tracks = [], boxErrShown = false, searchTiles = [];
+let boxesOn = false, tracks = [], boxErrShown = false, searchTiles = [], refBoxes = [];
 const VERDICT_TTL = 20000;           // ms a verdict stays on a box without a new check
 function iou(a, b) {
   const x0 = Math.max(a[0], b[0]), y0 = Math.max(a[1], b[1]);
@@ -436,6 +446,16 @@ function draw() {
     }
   });
   g.globalAlpha = 1; g.setLineDash([]);
+  // reference objects of a relationship ("…on top of a chair"): blue, dashed
+  for (const r of refBoxes) {
+    const [x0, y0, x1, y1] = r.box;
+    const x = ox + x0 * vw * k, y = oy + y0 * vh * k;
+    g.setLineDash([8, 5]); g.lineWidth = 2; g.strokeStyle = "#6fa8ff";
+    g.strokeRect(x, y, (x1 - x0) * vw * k, (y1 - y0) * vh * k); g.setLineDash([]);
+    const t = "reference: " + r.label, tw = g.measureText(t).width + 10, by = oy + y1 * vh * k;
+    g.fillStyle = "rgba(0,0,0,.72)"; g.fillRect(x, by - 20, tw, 20);
+    g.fillStyle = "#6fa8ff"; g.fillText(t, x + 5, by - 6);
+  }
   for (const t of tracks) {
     const [x0, y0, x1, y1] = t.box;
     const x = ox + x0 * vw * k, y = oy + y0 * vh * k, w = (x1 - x0) * vw * k, h = (y1 - y0) * vh * k;

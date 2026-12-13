@@ -134,9 +134,17 @@ class Bench:
                       confirmed=bool(v.match and v.confidence >= CONFIRM_AT), why=v.why,
                       seconds=round(v.seconds, 2))
 
+        from .relations import parse_relation
+        rel = parse_relation(target)
+
+        def pair(s_box, o_box, g):
+            self.emit("pair", id=cid, target=target, box=list(s_box), reference_box=list(o_box),
+                      geometry=g, subject=rel.subject if rel else "",
+                      reference=rel.reference if rel else "", relation=rel.words if rel else "")
+
         yolo = _Locked(self.detector("yolo"), self._det_lock) \
             if importlib.util.find_spec("ultralytics") else None
-        return SmartDetector(ver, yolo, on_step=step, on_candidate=judged)
+        return SmartDetector(ver, yolo, on_step=step, on_candidate=judged, on_pair=pair)
 
     # -- live boxes ------------------------------------------------------------------
     def live_boxes(self, image: bytes, targets: list[str], detector: str = "yolo") -> dict:
@@ -245,7 +253,7 @@ class Bench:
                                  "confirmed": ok, "score": round(v.confidence, 2), "why": v.why,
                                  "seconds": round(v.seconds, 2), "crop": frame_for_judge}
                             boxes.append(b)
-                            if not judged or c.ref.get("route") != "yolo":
+                            if not judged or c.ref.get("route") not in ("yolo", "relation"):
                                 self.emit("box_verdict", id=cid, target=target, final=True, **b)
                         if best is None or v.confidence > best[1].confidence:
                             best = (c, v)
