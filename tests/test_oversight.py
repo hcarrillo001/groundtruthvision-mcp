@@ -297,3 +297,23 @@ def test_two_things_in_one_line_become_two_targets(tmp_path):
     b._verifiers[("colour", "")] = ColourJudge()
     out = b.check(PHOTO, ["blue backpack and black backpack"], "colour")
     assert [r["target"] for r in out["results"]] == ["blue backpack", "black backpack"]
+
+
+def test_threshold_turns_a_weak_yes_into_maybe(tmp_path):
+    b = Bench(tmp_path)
+    b._detectors["yolo"] = TwoBoxYolo()
+
+    class WeakYes:
+        model = "weak"
+
+        def verify(self, frame, query, ref=None):
+            return Verdict(True, 0.75, "looks like it", 0.1, self.model)
+
+    b._verifiers[("weak", "")] = WeakYes()
+    box = TwoBoxYolo.BOXES[0]
+    at70 = b.judge_box(_two_backpacks(), box, "blue backpack", "weak")
+    at90 = b.judge_box(_two_backpacks(), box, "blue backpack", "weak", confirm_at=90)
+    assert at70["confirmed"] is True and at70["decision"] == "confirmed"
+    assert at90["confirmed"] is False and at90["decision"] == "uncertain" and at90["confirm_at"] == 0.9
+    row = b.check(PHOTO, ["blue backpack"], "weak", confirm_at=0.95)["results"][0]
+    assert row["confirmed"] is False and row["decision"] == "uncertain"

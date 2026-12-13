@@ -49,6 +49,7 @@
   .trow button:hover { color: var(--no); }
   #addTarget { width: 100%; border-style: dashed; color: var(--muted); padding: 8px; }
   #addTarget:hover { color: var(--acc); border-color: var(--acc); }
+  input[type=range] { width: 100%; accent-color: var(--acc); margin: 2px 0 0; }
   /* the one main button */
   #mainBtn { width: 100%; margin-top: 10px; padding: 13px 12px; background: transparent; color: var(--acc);
              border: 1px solid var(--acc); box-shadow: 0 0 14px #7fe9ff33, inset 0 0 14px #7fe9ff14; }
@@ -235,6 +236,10 @@
 black backpack</textarea>
         <div id="targetList"></div>
         <button id="addTarget" title="Add another target (or press Enter in a target)">+ Target</button>
+        <label for="confirmAt" style="margin-top:12px"
+               title="How sure the judge must be before a target counts as confirmed. Below it, a yes is only 'maybe: get closer'.">
+          Confirm at <b id="confirmAtV" style="color:var(--acc)">70%</b></label>
+        <input type="range" id="confirmAt" min="50" max="99" step="1" value="70">
         <div class="error" id="error"></div>
         <button class="primary" id="mainBtn">Pause evals</button>
       </div>
@@ -459,7 +464,7 @@ async function check(image) {
     const r = await fetch("/api/check", {method: "POST", headers: {"Content-Type": "application/json"},
       body: JSON.stringify({image, targets: settledTargets(),
         evaluator: $("evaluator").value, model: $("model").disabled ? "" : $("model").value.trim(),
-        detector: $("detector").value, short: $("short").checked})});
+        detector: $("detector").value, short: $("short").checked, confirm_at: +$("confirmAt").value})});
     const out = await r.json();
     if (!r.ok) throw new Error(out.error || r.statusText);
   } catch (e) {
@@ -572,9 +577,9 @@ function addLine(ev) {
             ` · ${(ev.seconds ?? 0).toFixed(1)} s <span class="why">— ${esc(ev.why)}</span>`;
     }
   } else if (ev.kind === "live_verdict") {
-    cls = ev.confirmed ? "ok" : "no";
+    cls = ev.confirmed ? "ok" : ev.decision === "uncertain" ? "ask" : "no";
     msg = `live · ${esc(ev.target)} · box ${ev.track} ${where(ev.box)} · ` +
-          `<b>${ev.confirmed ? "✓" : "✗"}</b> ${(ev.score ?? 0).toFixed(2)} · ${(ev.seconds ?? 0).toFixed(1)} s` +
+          `<b>${ev.confirmed ? "✓" : ev.decision === "uncertain" ? "? maybe, get closer" : "✗"}</b> ${(ev.score ?? 0).toFixed(2)} · ${(ev.seconds ?? 0).toFixed(1)} s` +
           (ev.why ? ` <span class="why">— ${esc(ev.why)}</span>` : "");
   } else if (ev.kind === "cancel") {
     msg = "stopping the current check (targets changed or live checks stopped)…";
@@ -663,6 +668,8 @@ function labelFor(t) {
   if (ok) return {cls: "ok", text: `✓ ${ok[0]} ${ok[1].score.toFixed(2)}${votes(ok[1])}`};
   if (vs.some(([, v]) => v.state === "ask")) return {cls: "ask", text: `${t.label} · checking…`};
   if (vs.length && vs.every(([, v]) => v.state === "pending")) return {cls: "ask", text: `${t.label} · checking…`};
+  const maybe = vs.filter(([, v]) => v.state === "maybe").sort((a, b) => b[1].score - a[1].score)[0];
+  if (maybe) return {cls: "ask", text: `? maybe ${maybe[0]} ${maybe[1].score.toFixed(2)} · get closer`};
   const no = vs.filter(([, v]) => v.state === "no").sort((a, b) => b[1].score - a[1].score)[0];
   if (no) return {cls: "no", text: `✗ not ${no[0]} ${no[1].score.toFixed(2)}${votes(no[1])}`};
   return {cls: "cand", text: `${t.label}${t.conf != null ? " " + t.conf.toFixed(2) : ""}`};
@@ -783,14 +790,17 @@ async function judgeLoop() {
   try {
     const r = await fetch("/api/judge", {method: "POST", headers: {"Content-Type": "application/json"},
       body: JSON.stringify({image: img, box: t.box, target, track: t.id, evaluator: $("evaluator").value,
-        model: $("model").disabled ? "" : $("model").value.trim(), short: $("short").checked})});
+        model: $("model").disabled ? "" : $("model").value.trim(), short: $("short").checked,
+        confirm_at: +$("confirmAt").value})});
     const out = await r.json();
     if (!r.ok) throw new Error(out.error || r.statusText);
     // the last 3 looks vote: one blurry or lucky frame doesn't flip the box
-    const hist = ((before && before.hist) || []).concat([{ok: out.confirmed, score: out.score}]).slice(-3);
+    const hist = ((before && before.hist) || []).concat([{ok: out.confirmed, score: out.score, d: out.decision}]).slice(-3);
     const yes = hist.filter(h => h.ok).length, ok = yes * 2 > hist.length;
     const side = hist.filter(h => h.ok === ok);
-    verdicts[target] = {state: ok ? "ok" : "no", at: Date.now(), hist, votes: `${ok ? yes : hist.length - yes}/${hist.length}`,
+    // not confirmed, but the newest look was a "maybe": amber, "get closer"
+    const state = ok ? "ok" : out.decision === "uncertain" ? "maybe" : "no";
+    verdicts[target] = {state, at: Date.now(), hist, votes: `${ok ? yes : hist.length - yes}/${hist.length}`,
                         score: side.reduce((a, h) => a + h.score, 0) / side.length};
     $("judgeInfo").textContent = `· ${out.seconds.toFixed(1)} s per box`;
   } catch (e) {
@@ -876,6 +886,11 @@ function numberTargets() {
   document.querySelectorAll("#targetList .trow b").forEach((b, i) => b.textContent = "T" + (i + 1));
 }
 $("addTarget").onclick = () => addTargetBox("", true);
+// threshold: changing it re-judges every box with the new bar
+$("confirmAt").oninput = () => {
+  $("confirmAtV").textContent = $("confirmAt").value + "%";
+  for (const t of tracks) t.verdicts = {};
+};
 readTargets().forEach(t => addTargetBox(t));
 
 // ---------- top status bar ----------

@@ -107,7 +107,7 @@ Landing and emergency stop are never refused.
 
 ```bash
 pip install -r requirements.txt
-python -m pytest -q                 # 67 tests, no drone, network or API key needed
+python -m pytest -q                 # 70 tests, no drone, network or API key needed
 python run.py                       # MCP over stdio
 ```
 
@@ -159,6 +159,14 @@ its own chip and scoreboard row, so you see which is right and how fast.
 **Short answers** asks the judge only for yes/no and a score (no description or
 reason), which is much faster; `OLLAMA_SHORT=1` does the same for missions.
 Changing the targets stops a check that is still running.
+
+**Threshold and "get closer".** *Confirm at* sets how sure the judge must be
+(70% by default; try 90 or 95). A yes below the bar is not a find: it is shown
+in amber as "maybe · get closer". For missions the agent has the same bar
+(`DRONE_CONFIRM_AT`, or the `set_confirm_threshold` tool) and an `inspect`
+tool: the drone flies toward an uncertain candidate in steps and the judge
+looks again after each, until it is confirmed, rejected, or as close as the
+safety gate allows. Oversight is the monitor; the agent does the flying.
 
 **Live judge (video).** Tick it (needs YOLO): YOLO follows every box on every
 frame, and the judge works through the boxes one at a time in the background,

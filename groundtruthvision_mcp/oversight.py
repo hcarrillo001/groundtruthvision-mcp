@@ -129,11 +129,11 @@ class Bench:
                 self._detectors[name] = WholeFrameDetector()
         return self._detectors[name]
 
-    def _searcher(self, kind: str, ver, cid: int, target: str, gen: int = 0):
+    def _searcher(self, kind: str, ver, cid: int, target: str, gen: int = 0,
+                  CONFIRM_AT: float = 0.7):
         """An eval-search or Smart detector for one target, reporting every step
         to the page: each tile the evaluator looks at, each YOLO box it judges."""
         from .evalsearch import EvalSearchDetector, SmartDetector
-        from .mission import CONFIRM_AT
 
         def step(region, v, level):
             self._alive(gen)
@@ -162,7 +162,8 @@ class Bench:
 
         yolo = _Locked(self.detector("yolo"), self._det_lock) \
             if importlib.util.find_spec("ultralytics") else None
-        return SmartDetector(ver, yolo, on_step=step, on_candidate=judged, on_pair=pair)
+        return SmartDetector(ver, yolo, on_step=step, on_candidate=judged, on_pair=pair,
+                             confirm_at=CONFIRM_AT)
 
     # -- live boxes ------------------------------------------------------------------
     def live_boxes(self, image: bytes, targets: list[str], detector: str = "yolo") -> dict:
@@ -186,13 +187,14 @@ class Bench:
 
     # -- live judge: one tracked box at a time, while the video keeps running -------
     def judge_box(self, image: bytes, box, target: str, evaluator: str, model: str = "",
-                  short: bool = False, track: int = 0) -> dict:
+                  short: bool = False, track: int = 0, confirm_at=None) -> dict:
         """Judge one box from the live video. The page tracks boxes with YOLO on
         every frame and sends the box that most needs a verdict; the verdict then
         stays on that box as it moves. Relationships ("backpack on a chair") get
         the box's surroundings, so the judge can see the other thing."""
-        from .mission import CONFIRM_AT
+        from .mission import as_threshold, decide
         from .relations import parse_relation, widen
+        CONFIRM_AT = as_threshold(confirm_at)
         target = target.strip()
         if not target or not box or len(box) != 4:
             raise ValueError("Need a box and a target.")
@@ -205,6 +207,7 @@ class Bench:
             v = ver.verify(piece, target)
         row = {"target": target, "track": track, "box": list(box), "match": v.match,
                "score": round(presence(v), 2), "confirmed": bool(v.match and v.confidence >= CONFIRM_AT),
+               "decision": decide(v, CONFIRM_AT), "confirm_at": CONFIRM_AT,
                "why": v.why, "seconds": round(v.seconds, 2), "model": v.model}
         self.emit("live_verdict", **row)
         return row
@@ -235,8 +238,10 @@ class Bench:
                 f.unlink(missing_ok=True)
 
     def check(self, image: bytes, targets: list[str], evaluator: str,
-              model: str = "", detector: str = "frame", short: bool = False) -> dict:
-        from .mission import CONFIRM_AT
+              model: str = "", detector: str = "frame", short: bool = False,
+              confirm_at=None) -> dict:
+        from .mission import as_threshold, decide
+        CONFIRM_AT = as_threshold(confirm_at)
         targets = split_targets(targets)[:6]
         if not targets:
             raise ValueError("Add at least one target, e.g. blue backpack.")
@@ -263,7 +268,7 @@ class Bench:
                     cancelled = True
                     break
                 searching = detector in ("eval", "smart")
-                det = self._searcher(detector, ver, cid, target, gen) if searching else self.detector(detector)
+                det = self._searcher(detector, ver, cid, target, gen, CONFIRM_AT) if searching else self.detector(detector)
                 t0 = time.perf_counter()
                 try:
                     if searching:
@@ -324,6 +329,7 @@ class Bench:
                         c, v = best
                         row.update(confirmed=bool(v.match and v.confidence >= CONFIRM_AT),
                                    match=v.match, score=round(presence(v), 2), why=v.why,
+                                   decision=decide(v, CONFIRM_AT), confirm_at=CONFIRM_AT,
                                    seconds=round(det_s if searching else
                                                  (sum(b["seconds"] for b in boxes) or v.seconds), 2),
                                    model=v.model,
@@ -438,14 +444,15 @@ def _handler(bench: Bench):
                 if self.path == "/api/judge":
                     out = bench.judge_box(image, req.get("box"), req.get("target", ""),
                                           req.get("evaluator", "sim"), req.get("model", ""),
-                                          bool(req.get("short")), int(req.get("track") or 0))
+                                          bool(req.get("short")), int(req.get("track") or 0),
+                                          req.get("confirm_at"))
                 elif self.path == "/api/boxes":
                     out = bench.live_boxes(image, req.get("targets", []),
                                            req.get("detector", "yolo"))
                 else:
                     out = bench.check(image, req.get("targets", []), req.get("evaluator", "sim"),
                                       req.get("model", ""), req.get("detector", "frame"),
-                                      bool(req.get("short")))
+                                      bool(req.get("short")), req.get("confirm_at"))
                 self._json(200, out)
             except ValueError as e:
                 self._json(400, {"error": str(e)})

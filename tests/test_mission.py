@@ -263,3 +263,44 @@ def test_flight_log_refuses_paths_outside_runs(tmp_path, monkeypatch):
     for bad in ("../etc/passwd", "/etc/passwd", "..", "nope"):
         r = s.get_flight_log(bad)
         assert r["ok"] is False
+
+
+# ---- threshold, uncertain candidates, and getting closer to decide --------------------
+
+class NearSighted:
+    """A judge that is only sure up close: 0.75 from far away, 0.96 within 2 m.
+    It always says no to the black backpack."""
+    model = "near-sighted"
+
+    def __init__(self, drone):
+        self.drone = drone
+
+    def verify(self, frame, query, ref=None):
+        if getattr(ref, "description", "") != "blue backpack":
+            return Verdict(False, 0.9, "black, not blue", 0.5, self.model)
+        _, dist = bearing_to(self.drone.state, 470, 400)
+        return Verdict(True, 0.96 if dist < 200 else 0.75, f"blue backpack from {dist:.0f} cm", 0.5, self.model)
+
+
+def test_threshold_makes_a_far_candidate_uncertain_and_inspect_decides(m):
+    from groundtruthvision_mcp.mission import as_threshold
+    assert as_threshold("95%") == 0.95 and as_threshold(90) == 0.9 and as_threshold(0.8) == 0.8
+    m.verifier = NearSighted(m.drone)
+    m.confirm_at = 0.9
+    m.takeoff()
+    r = m.scan_for("blue backpack")
+    assert r["found"] is False                         # 0.75 is not 90% sure
+    assert r["uncertain"][0]["verify"]["decision"] == "uncertain"
+    assert "inspect" in r["next_step"]
+    clear_no = [x for x in r["rejected"] if x["verify"]["decision"] == "rejected"]
+    assert clear_no and all(x["verify"]["why"] == "black, not blue" for x in clear_no)
+    r = m.inspect("blue backpack")
+    assert r["decision"] == "confirmed" and r["moved_cm"] > 0
+    assert r["looks"][0]["decision"] == "uncertain" and r["looks"][-1]["confidence"] == 0.96
+    assert m.approach("blue backpack").get("arrived") is True   # confirmed targets can be approached
+
+
+def test_default_threshold_still_confirms_at_70(m):
+    m.verifier = NearSighted(m.drone)
+    m.takeoff()
+    assert m.confirm_at == 0.7 and m.scan_for("blue backpack")["found"] is True

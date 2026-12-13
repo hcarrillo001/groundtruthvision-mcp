@@ -17,6 +17,7 @@ better evidenced, or proposals cheaper.
 ## Layout
 
 - `groundtruthvision_mcp/server.py`: MCP tools; `_build()` picks driver, detector and verifier from env vars
+- Decisions are three-way (`mission.decide`): confirmed (yes, at least `confirm_at` sure; default 0.70, `DRONE_CONFIRM_AT` / `set_confirm_threshold`), rejected, or uncertain. `inspect(target)` flies closer and re-judges an uncertain candidate. Oversight has the same threshold as a slider; it is the human's monitor, the agent flies through the MCP tools
 - `mission.py`: runs every action through safety gate → detector → verifier, keeps the flight log
 - `safety.py`: `SafetyGate` and `FlightBox`; limits from `DRONE_*` env vars. Land and emergency stop are never refused
 - `perception.py`: `Detector` / `Verifier` interfaces; `SimDetector`, `SimVerifier`, `OllamaVerifier`, `OpenAIVisionVerifier`
@@ -35,7 +36,7 @@ better evidenced, or proposals cheaper.
 
 ```bash
 pip install -r requirements.txt
-python -m pytest -q        # 67 tests, no network or keys needed
+python -m pytest -q        # 70 tests, no network or keys needed
 python run.py              # MCP over stdio
 ```
 
@@ -56,7 +57,7 @@ The full list is in the `server.py` docstring and the README.
 
 Done:
 - Simulator end to end: scan, verify, approach, report, flight logs.
-- Camera mode: webcam / video / photo folder with `WholeFrameDetector` or YOLO. Folder and video are covered by tests (67 pass); the webcam itself and YOLO on real frames still need a run on the laptop.
+- Camera mode: webcam / video / photo folder with `WholeFrameDetector` or YOLO. Folder and video are covered by tests (70 pass); the webcam itself and YOLO on real frames still need a run on the laptop.
 - retriEVAL integration (candidate checks, `check_claim`, `report_mission`).
 - Tello driver and YOLO-World detector written but never run.
 

@@ -21,6 +21,8 @@ Configuration (environment variables):
   RETRIEVAL_JUDGE      retriEVAL's judge for these checks, e.g. "nemotron"
   OLLAMA_VISION_MODEL  e.g. qwen3-vl:4b (default), qwen3-vl:2b, gemma3:4b, moondream
   DRONE_BOX_CM         size of the flight box around take-off on a real drone (default 400)
+  DRONE_CONFIRM_AT     how sure the judge must be to confirm a target: 0.7 (default),
+                       0.9, 0.95... (or 90, 95). Change mid-mission with set_confirm_threshold
   DRONE_RUNS_DIR       where flight logs are saved (default runs/ in this project)
 """
 from __future__ import annotations
@@ -159,8 +161,10 @@ def start_mission(goal: str) -> dict:
     out = {"ok": True, "mission_id": _mission.id, "goal": goal,
             "evaluator": evaluator_name(_mission),
             "status": _mission._status(),
+            "confirm_at": _mission.confirm_at,
             "how": "takeoff, then scan_for the target; it hovers and verifies each "
-                   "candidate. approach a confirmed target, land, then report."}
+                   "candidate. If a candidate is 'uncertain', inspect it: the drone flies "
+                   "closer and looks again. approach a confirmed target, land, then report."}
     if type(_mission.verifier).__name__ == "SimVerifier" and \
             type(_mission.drone).__name__ != "SimDrone":
         out["warning"] = ("The evaluator is the simulator's stand-in, which can't judge real "
@@ -216,6 +220,29 @@ def scan_for(target: str, step_degrees: int = 45) -> dict:
 def approach(target: str) -> dict:
     """Fly toward a target that scan_for confirmed, stopping about a metre away."""
     return mission().approach(target)
+
+
+@mcp.tool()
+def inspect(target: str) -> dict:
+    """Get closer to decide. Use it when scan_for says a candidate is
+    "uncertain": the drone flies toward it in steps and the judge looks again
+    after each one, until it is sure the candidate IS the target (confirmed),
+    sure it is NOT (rejected), or the drone is as close as it may go. Returns
+    the decision, the confidence at each distance, and how far it moved."""
+    return mission().inspect(target)
+
+
+@mcp.tool()
+def set_confirm_threshold(percent: float) -> dict:
+    """How sure the judge must be before a target counts as confirmed, e.g. 90
+    or 95 (default 70). Higher means fewer false finds and more "uncertain"
+    candidates, which inspect can fly closer to. Applies to this mission."""
+    from .mission import as_threshold
+    m = mission()
+    m.confirm_at = as_threshold(percent, m.confirm_at)
+    m._log("threshold", confirm_at=m.confirm_at)
+    return {"ok": True, "confirm_at": m.confirm_at,
+            "meaning": f"A target is confirmed only when the judge is at least {m.confirm_at:.0%} sure."}
 
 
 @mcp.tool()
