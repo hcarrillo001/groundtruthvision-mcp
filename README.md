@@ -87,7 +87,7 @@ Landing and emergency stop are never refused.
 
 ```bash
 pip install -r requirements.txt
-python -m pytest -q                 # 45 tests, no drone, network or API key needed
+python -m pytest -q                 # 50 tests, no drone, network or API key needed
 python run.py                       # MCP over stdio
 ```
 
@@ -133,8 +133,16 @@ the reason and how long the check took (that is how long the drone would have
 to hover). You can also check a photo file. Every check is appended to
 `runs/oversight/checks.jsonl`, so you can compare evaluators afterwards.
 
-**Live boxes.** With YOLO-World installed (`pip install ultralytics`; it
-downloads its weights on first use), tick *Live boxes*: the detector draws a
+**Detector.** Two YOLO models, each where it is strongest: a standard YOLO
+(`yolo11s.pt`) for people, animals and the other everyday things it was trained
+on (dog, cat, bird, horse, cup, chair, ...), and YOLO-World for anything else.
+Words are mapped to what to box: *kid, man, toddler* are boxed as a person;
+*puppy, labrador* as a dog; *kitten* as a cat. The evaluator then judges the
+details ("kid in a grey shirt", "golden puppy") on each box, enlarged if small,
+and says what it saw.
+
+**Live boxes.** With `pip install ultralytics` (weights download on first use),
+tick *Live boxes*: the detector draws a
 box around every candidate on the video, as fast as it runs. When a check
 runs, each box is judged on its own crop, so with two backpacks in view the
 blue one turns green (✓ blue backpack) and the black one red (✗ not blue

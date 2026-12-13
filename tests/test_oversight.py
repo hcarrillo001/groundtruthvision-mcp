@@ -138,10 +138,31 @@ def test_object_noun():
     assert object_noun("red cup") == "cup"
 
 
-def test_people_are_boxed_as_person():
-    pytest.importorskip("math")
-    from groundtruthvision_mcp.perception import object_noun
-    from groundtruthvision_mcp.yolo import detector_class
-    assert detector_class(object_noun("kid with grey shirt")) == "person"
-    assert detector_class(object_noun("man wearing glasses")) == "person"
-    assert detector_class(object_noun("blue backpack")) == "backpack"
+def test_people_and_animals_map_to_strong_classes():
+    from groundtruthvision_mcp.yolo import COCO, target_class
+    cases = {"kid with grey shirt": "person", "man wearing glasses": "person",
+             "toddler": "person", "golden retriever": "dog", "black puppy": "dog",
+             "orange kitten on the couch": "cat", "pigeon": "bird", "brown teddy bear": "teddy bear",
+             "grizzly bear": "bear", "blue backpack": "backpack", "red drone": "drone",
+             "white cell phone": "cell phone", "green plant": "potted plant"}
+    for target, cls in cases.items():
+        assert target_class(target) == cls, target
+    assert "drone" not in COCO                                   # goes to YOLO-World
+
+
+def test_small_crops_are_enlarged(tmp_path):
+    from PIL import Image
+    from groundtruthvision_mcp.oversight import crop
+    f = tmp_path / "f.png"
+    Image.new("RGB", (640, 480), (200, 200, 200)).save(f)
+    small = Image.open(crop(str(f), (0.45, 0.45, 0.55, 0.6)))       # ~64x72 px box
+    assert min(small.size) >= 200
+    big = Image.open(crop(str(f), (0.1, 0.1, 0.9, 0.9)))
+    assert min(big.size) >= 448
+
+
+def test_verdict_parsing_keeps_what_was_seen():
+    from groundtruthvision_mcp.perception import _parse_verdict
+    v = _parse_verdict('{"seen": "a kid in a light grey t-shirt", "match": "true", '
+                       '"confidence": 0.85, "why": "kid and grey shirt both visible"}', 1.0, "m")
+    assert v.match is True and v.confidence == 0.85 and "light grey" in v.why

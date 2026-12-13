@@ -121,8 +121,7 @@ class Bench:
             return {"boxes": [], "note": "Live boxes need the YOLO detector."}
         import io
         from PIL import Image
-        from .perception import object_noun
-        nouns = [object_noun(t) for t in targets if t.strip()]
+        nouns = [t for t in targets if t.strip()]
         t0 = time.perf_counter()
         det = self.detector("yolo")
         with self._det_lock:
@@ -225,9 +224,11 @@ class Bench:
         return rec
 
 
-def crop(frame: str, box, pad: float = 0.15) -> str:
+def crop(frame: str, box, pad: float = 0.15, min_side: int = 448) -> str:
     """Cut a detector's box out of a frame, with some margin, for the judge.
-    Saved next to the frame as <frame>-crop-<n>.jpg."""
+    Small crops (a kid across the room, a cat on the floor) are enlarged so the
+    short side is at least `min_side` pixels: vision models see details such as
+    colours and faces better at that size. Saved as <frame>-crop-<n>.jpg."""
     from PIL import Image
     im = Image.open(frame).convert("RGB")
     w, h = im.size
@@ -238,7 +239,12 @@ def crop(frame: str, box, pad: float = 0.15) -> str:
     if r - l < 8 or b - t < 8:
         return frame
     out = Path(frame).with_name(f"{Path(frame).stem}-crop-{uuid.uuid4().hex[:4]}.jpg")
-    im.crop((l, t, r, b)).save(out, quality=90)
+    piece = im.crop((l, t, r, b))
+    short = min(piece.size)
+    if short < min_side:
+        k = min(4.0, min_side / short)
+        piece = piece.resize((round(piece.width * k), round(piece.height * k)), Image.LANCZOS)
+    piece.save(out, quality=90)
     return str(out)
 
 

@@ -136,11 +136,21 @@ class WholeFrameDetector:
 # Real verifier: a local vision model through Ollama
 # ---------------------------------------------------------------------------
 
-_PROMPT = """Look at this image from a drone's camera.
-Question: is there a {query} clearly visible?
-Answer only if you can actually see it; if the image is dark, blurry, or the
-object only partly matches (wrong colour, wrong kind), the answer is no.
-Reply with JSON only: {{"match": true or false, "confidence": 0.0-1.0, "why": "one short sentence"}}"""
+_PROMPT = """You are checking an image from a drone's camera for: {query}
+
+1. First describe the main subject in a few words. For a person: rough age
+   (baby, kid, teen, adult), clothing and colours, what they are doing. For an
+   animal: species, breed if clear, size, fur or feather colour.
+2. Then check each part of "{query}" on its own against what you saw: the kind
+   of thing, each colour, each item of clothing, age, species or breed.
+3. It matches only if every part is clearly true. If a part can't be seen (too
+   dark, blurry, cut off), it does not match.
+Colours: judge the colour the thing really is. Indoor light can make grey look
+a little blue or beige and white look grey; don't reject for lighting alone,
+but do reject a clearly different colour.
+
+Reply with JSON only:
+{{"seen": "what you see, a few words", "match": true or false, "confidence": 0.0-1.0, "why": "which part matched or failed"}}"""
 
 
 class OllamaVerifier:
@@ -178,9 +188,21 @@ def _parse_verdict(content: str, seconds: float, model: str) -> Verdict:
         d = json.loads(content[start:end + 1] if start != -1 else content)
     except json.JSONDecodeError:
         return Verdict(False, 0.0, f"model did not return JSON: {content[:80]}", seconds, model)
-    conf = float(d.get("confidence", 0.0) or 0.0)
-    return Verdict(bool(d.get("match")), max(0.0, min(1.0, conf)), str(d.get("why", "")),
-                   seconds, model)
+    try:
+        conf = float(d.get("confidence", 0.0) or 0.0)
+    except (TypeError, ValueError):
+        conf = 0.0
+    why, seen = str(d.get("why", "") or ""), str(d.get("seen", "") or "")
+    if seen:
+        why = f"{why} (saw: {seen})" if why else f"saw: {seen}"
+    return Verdict(_as_bool(d.get("match")), max(0.0, min(1.0, conf)), why, seconds, model)
+
+
+def _as_bool(v) -> bool:
+    """Small models sometimes answer "true"/"yes" as strings."""
+    if isinstance(v, str):
+        return v.strip().lower() in ("true", "yes", "1")
+    return bool(v)
 
 
 # ---------------------------------------------------------------------------
