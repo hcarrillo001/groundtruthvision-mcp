@@ -239,7 +239,7 @@ def test_short_answers_and_plain_yes_no(monkeypatch):
     photo = str(ROOT / "sim/photos/blue_backpack.png")
     v = OllamaVerifier(model="moondream", short=True).verify(photo, "blue backpack")
     assert v.match and v.confidence == 0.8
-    assert sent["keep_alive"] == "30m" and sent["options"]["num_predict"] == 40
+    assert sent["keep_alive"] == "30m" and sent["options"]["num_predict"] == 80
     assert "describe" not in sent["messages"][0]["content"].lower()
     assert sent["messages"][0]["content"].startswith("Is this in the image: blue backpack")
 

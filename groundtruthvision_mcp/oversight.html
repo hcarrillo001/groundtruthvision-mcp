@@ -661,7 +661,10 @@ function markBox(box, target, state, score) {
 }
 function labelFor(t) {
   const now = Date.now();
-  const vs = Object.entries(t.verdicts).filter(([, v]) => now - v.at < VERDICT_TTL);
+  // A snapshot check's verdict fades after 20 s. A live-judge verdict (it has a
+  // vote history) stays for as long as the box is tracked: a slow judge with
+  // several boxes can take longer than 20 s to come back round to it.
+  const vs = Object.entries(t.verdicts).filter(([, v]) => v.hist || now - v.at < VERDICT_TTL);
   const ok = vs.filter(([, v]) => v.state === "ok").sort((a, b) => b[1].score - a[1].score)[0];
   // "2/3" = how many of the last looks agreed (live judge)
   const votes = (v) => v.votes && v.hist.length > 1 ? ` · ${v.votes}` : "";
@@ -758,13 +761,16 @@ async function boxLoop() {
       return;
     }
   }
-  requestAnimationFrame(boxLoop);
+  // While the judge is thinking, track at about 3 frames a second, otherwise
+  // about 12: YOLO and the judge share one computer, and full-speed tracking
+  // can starve the judge until it times out.
+  setTimeout(boxLoop, judging ? 330 : 80);
 }
 // ---------- live judge ----------
 // YOLO follows the boxes on every frame; the judge is slower (seconds), so it
 // works through them one at a time: boxes never judged first, then the one whose
 // verdict is oldest. Each verdict stays on its box while it moves.
-let judgeOn = false;
+let judgeOn = false, judging = false, judgeFails = 0;
 const RECHECK_MS = 10000;
 function nextJob() {
   const now = Date.now();
@@ -787,6 +793,7 @@ async function judgeLoop() {
   const {t, target} = job, verdicts = t.verdicts, before = verdicts[target];
   verdicts[target] = before ? {...before, recheck: true} : {state: "pending", score: 0, at: Date.now()};
   if (!before) draw();
+  judging = true;
   try {
     const r = await fetch("/api/judge", {method: "POST", headers: {"Content-Type": "application/json"},
       body: JSON.stringify({image: img, box: t.box, target, track: t.id, evaluator: $("evaluator").value,
@@ -796,18 +803,31 @@ async function judgeLoop() {
     if (!r.ok) throw new Error(out.error || r.statusText);
     // the last 3 looks vote: one blurry or lucky frame doesn't flip the box
     const hist = ((before && before.hist) || []).concat([{ok: out.confirmed, score: out.score, d: out.decision}]).slice(-3);
-    const yes = hist.filter(h => h.ok).length, ok = yes * 2 > hist.length;
+    // majority of the last 3 looks; on a tie (1 yes, 1 no) the newest look decides
+    const yes = hist.filter(h => h.ok).length;
+    const ok = yes * 2 === hist.length ? out.confirmed : yes * 2 > hist.length;
     const side = hist.filter(h => h.ok === ok);
     // not confirmed, but the newest look was a "maybe": amber, "get closer"
     const state = ok ? "ok" : out.decision === "uncertain" ? "maybe" : "no";
     verdicts[target] = {state, at: Date.now(), hist, votes: `${ok ? yes : hist.length - yes}/${hist.length}`,
                         score: side.reduce((a, h) => a + h.score, 0) / side.length};
     $("judgeInfo").textContent = `· ${out.seconds.toFixed(1)} s per box`;
+    judgeFails = 0; judging = false;
+    if ($("error").textContent.startsWith("The judge is slow")) $("error").textContent = "";
   } catch (e) {
-    verdicts[target] = before || {state: "no", score: 0, at: Date.now()};
-    // server gone, or the evaluator can't answer (model missing): stop, don't loop
+    judging = false;
+    if (before) verdicts[target] = before; else delete verdicts[target];
+    // A slow answer (model still loading, busy Mac) is worth trying again.
+    // Anything else (server gone, model missing), or 3 slow answers in a row: stop.
+    const slow = /timed out|timeout/i.test(e.message);
+    if (slow && !serverDown(e) && ++judgeFails < 3) {
+      $("error").textContent = "The judge is slow to answer (the model may still be loading). Trying again…";
+      draw();
+      setTimeout(judgeLoop, 1000);
+      return;
+    }
     $("error").textContent = "Live judge stopped: " + (serverDown(e) ? SERVER_DOWN : e.message);
-    judgeOn = false; $("judgeOn").checked = false; $("judgeInfo").textContent = "";
+    judgeOn = false; judgeFails = 0; $("judgeOn").checked = false; $("judgeInfo").textContent = "";
     draw();
     return;
   }

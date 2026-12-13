@@ -233,7 +233,7 @@ class OllamaVerifier:
     smaller and faster, gemma3:4b runs well on small GPUs, qwen3-vl:8b or
     qwen2.5vl:7b are more accurate."""
 
-    def __init__(self, model: str | None = None, url: str | None = None, timeout: float = 60,
+    def __init__(self, model: str | None = None, url: str | None = None, timeout: float = 120,
                  short: bool | None = None):
         self.url = url or os.environ.get("OLLAMA_URL", _OLLAMA_URL)
         self.model = model or pick_ollama_model(self.url)
@@ -249,7 +249,7 @@ class OllamaVerifier:
         prompt = (_SHORT_PROMPT if self.short else _PROMPT).format(query=query)
         options = {"temperature": 0}
         if self.short:
-            options["num_predict"] = 40          # the JSON fits; stop rambling models early
+            options["num_predict"] = 80          # the JSON fits; stop rambling models early
         payload = {"model": self.model, "stream": False, "format": "json",
                    "keep_alive": "30m",          # stay loaded between checks: no slow first look
                    "messages": [{"role": "user", "content": prompt, "images": [image]}],
@@ -269,7 +269,12 @@ class OllamaVerifier:
                        if have else "Run: ")
                     + f"ollama pull {self.model}") from None
             raise
-        except urllib.error.URLError:
+        except (TimeoutError, urllib.error.URLError) as e:
+            if isinstance(e, TimeoutError) or "timed out" in str(e):
+                raise RuntimeError(
+                    f"Ollama timed out: '{self.model}' took longer than {self.timeout:.0f} s to "
+                    "answer. It may still be loading, or the computer is short on memory "
+                    "(close other apps, or use a smaller model).") from None
             raise RuntimeError("Can't reach Ollama. Is it running? Open the Ollama app, "
                                "or run: ollama serve") from None
         return _parse_verdict(content, time.perf_counter() - t0, self.model)
@@ -286,6 +291,13 @@ def _parse_verdict(content: str, seconds: float, model: str) -> Verdict:
         if word:
             yes = word.group(1).lower() == "yes"
             return Verdict(yes, 0.75 if yes else 0.25, f"answered: {content[:80]}", seconds, model)
+        # cut-off or slightly broken JSON: still read the two things we need
+        m = re.search(r'"match"\s*:\s*"?(true|false|yes|no)', content, flags=re.I)
+        if m:
+            yes = m.group(1).lower() in ("true", "yes")
+            c = re.search(r'"confidence"\s*:\s*"?([0-9.]+)', content)
+            conf = float(c.group(1)) if c else (0.75 if yes else 0.25)
+            return Verdict(yes, max(0.0, min(1.0, conf)), "", seconds, model)
         return Verdict(False, 0.0, f"model did not return JSON: {content[:80]}", seconds, model)
     if not isinstance(d, dict):
         return Verdict(False, 0.0, f"model did not return a JSON object: {content[:80]}",
