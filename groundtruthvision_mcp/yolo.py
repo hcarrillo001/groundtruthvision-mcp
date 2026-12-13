@@ -17,6 +17,19 @@ from .perception import Detection, object_noun
 FOV = 82.0                                   # Tello horizontal field of view
 TYPICAL_HEIGHT_CM = float(os.environ.get("DRONE_TARGET_HEIGHT_CM", "45"))
 
+# YOLO-World finds "person" far more reliably than "kid", "man" or "girl", so
+# every word for a person is boxed as a person; the evaluator then judges the
+# details ("a kid", "in a grey shirt") on the crop.
+PERSON_WORDS = {"person", "people", "human", "humans", "kid", "kids", "child", "children",
+                "boy", "boys", "girl", "girls", "man", "men", "woman", "women", "adult",
+                "adults", "baby", "toddler", "teen", "teenager", "guy", "lady", "someone"}
+HEIGHT_CM = {"person": 150.0}                # rough, for the distance estimate
+
+
+def detector_class(noun: str) -> str:
+    """The class YOLO-World is asked for, for an object noun from a target."""
+    return "person" if noun in PERSON_WORDS else noun
+
 
 class YoloWorldDetector:
     def __init__(self, weights: str | None = None, min_conf: float = 0.15):
@@ -27,7 +40,7 @@ class YoloWorldDetector:
 
     def detect(self, drone, query: str):
         # YOLO-World is told the object type; the verifier checks the details
-        noun = object_noun(query)
+        noun = detector_class(object_noun(query))
         if self._classes != [noun]:
             self.model.set_classes([noun])
             self._classes = [noun]
@@ -41,7 +54,7 @@ class YoloWorldDetector:
                 continue
             x0, y0, x1, y1 = box
             angle = ((x0 + x1) / 2 / w - 0.5) * FOV
-            dist = TYPICAL_HEIGHT_CM * focal / max(1.0, y1 - y0)
+            dist = HEIGHT_CM.get(noun, TYPICAL_HEIGHT_CM) * focal / max(1.0, y1 - y0)
             out.append(Detection(noun, round(conf, 2), round(angle, 1), round(dist), frame,
                                  box=(round(x0 / w, 4), round(y0 / h, 4),
                                       round(x1 / w, 4), round(y1 / h, 4))))
@@ -50,7 +63,7 @@ class YoloWorldDetector:
     def boxes(self, image, nouns):
         """All boxes for several object types in one pass, for live overlays.
         `image` is a path or a PIL image. Boxes are fractions of the frame."""
-        nouns = sorted({n for n in nouns if n})
+        nouns = sorted({detector_class(n) for n in nouns if n})
         if not nouns:
             return []
         if self._classes != nouns:

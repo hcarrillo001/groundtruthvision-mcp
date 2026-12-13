@@ -136,3 +136,12 @@ def test_object_noun():
     assert object_noun("Person without glasses") == "person"
     assert object_noun("backpack on the couch") == "backpack"
     assert object_noun("red cup") == "cup"
+
+
+def test_people_are_boxed_as_person():
+    pytest.importorskip("math")
+    from groundtruthvision_mcp.perception import object_noun
+    from groundtruthvision_mcp.yolo import detector_class
+    assert detector_class(object_noun("kid with grey shirt")) == "person"
+    assert detector_class(object_noun("man wearing glasses")) == "person"
+    assert detector_class(object_noun("blue backpack")) == "backpack"
