@@ -9,8 +9,9 @@ Configuration (environment variables):
                        flies) or "tello"
   DRONE_CAMERA         camera mode's source: webcam index (default 0), a video
                        file, or a folder of photos
-  DRONE_DETECTOR       camera/tello: "yolo" or "frame" (whole frame to the
-                       evaluator, no YOLO needed). Camera default: yolo if
+  DRONE_DETECTOR       camera/tello: "yolo", "eval" (the evaluator finds the
+                       target itself by zooming in, no YOLO) or "frame" (whole
+                       frame to the evaluator). Camera default: yolo if
                        ultralytics is installed, else frame
   DRONE_WORLD          world file for the simulator (default sim/worlds/living_room.json)
   DRONE_VERIFIER       "retrieval" (default when retriEVAL is found: it scores
@@ -49,28 +50,6 @@ def runs_dir() -> Path:
 def _build(goal: str = "") -> Mission:
     driver = os.environ.get("DRONE_DRIVER", "sim").lower()
     verifier_name = os.environ.get("DRONE_VERIFIER", "").lower() or default_evaluator()
-    if driver == "tello":
-        from .tello import TelloDrone
-        # On home Wi-Fi (station mode) the router gives the Tello its own address;
-        # find it in the router's device list or with tello_join_wifi.py.
-        drone = TelloDrone(frames_dir=str(ROOT / "runs" / "frames"),
-                           host=os.environ.get("TELLO_HOST") or None)
-        half = float(os.environ.get("DRONE_BOX_CM", "400")) / 2
-        box = FlightBox.around(0, 0, half, half)
-        # a real detector (open-vocabulary YOLO) plugs in here once installed
-        detector = real_detector("yolo")
-    elif driver == "camera":
-        from .camera import CameraDrone
-        drone = CameraDrone(os.environ.get("DRONE_CAMERA", "0"),
-                            frames_dir=str(runs_dir() / "frames"))
-        half = float(os.environ.get("DRONE_BOX_CM", "400")) / 2
-        box = FlightBox.around(0, 0, half, half)
-        detector = real_detector()
-    else:
-        world = World.load(os.environ.get("DRONE_WORLD", str(ROOT / "sim/worlds/living_room.json")))
-        drone = SimDrone(world)
-        box = FlightBox(0, 0, world.width, world.depth)
-        detector = SimDetector()
     if verifier_name == "retrieval":
         verifier = retrieval_verifier()
     elif verifier_name == "ollama":
@@ -80,14 +59,40 @@ def _build(goal: str = "") -> Mission:
         verifier = OpenAIVisionVerifier()
     else:
         verifier = SimVerifier()
+    if driver == "tello":
+        from .tello import TelloDrone
+        # On home Wi-Fi (station mode) the router gives the Tello its own address;
+        # find it in the router's device list or with tello_join_wifi.py.
+        drone = TelloDrone(frames_dir=str(ROOT / "runs" / "frames"),
+                           host=os.environ.get("TELLO_HOST") or None)
+        half = float(os.environ.get("DRONE_BOX_CM", "400")) / 2
+        box = FlightBox.around(0, 0, half, half)
+        # a real detector (open-vocabulary YOLO) plugs in here once installed
+        detector = real_detector("yolo", verifier)
+    elif driver == "camera":
+        from .camera import CameraDrone
+        drone = CameraDrone(os.environ.get("DRONE_CAMERA", "0"),
+                            frames_dir=str(runs_dir() / "frames"))
+        half = float(os.environ.get("DRONE_BOX_CM", "400")) / 2
+        box = FlightBox.around(0, 0, half, half)
+        detector = real_detector("", verifier)
+    else:
+        world = World.load(os.environ.get("DRONE_WORLD", str(ROOT / "sim/worlds/living_room.json")))
+        drone = SimDrone(world)
+        box = FlightBox(0, 0, world.width, world.depth)
+        detector = SimDetector()
     runs = str(runs_dir())
     return Mission(drone, SafetyGate(box), detector, verifier, runs_dir=runs, goal=goal)
 
 
-def real_detector(default: str = ""):
+def real_detector(default: str = "", verifier=None):
     """The tier-1 detector for real pictures: DRONE_DETECTOR, else `default`,
-    else YOLO-World when ultralytics is installed, else the whole frame."""
+    else YOLO when ultralytics is installed, else the whole frame.
+    "eval" finds targets with the evaluator alone (no YOLO): see evalsearch.py."""
     name = os.environ.get("DRONE_DETECTOR", "").lower() or default
+    if name == "eval":
+        from .evalsearch import EvalSearchDetector
+        return EvalSearchDetector(verifier)
     if not name:
         import importlib.util
         name = "yolo" if importlib.util.find_spec("ultralytics") else "frame"

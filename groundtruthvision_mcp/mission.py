@@ -126,7 +126,9 @@ class Mission:
             return r
         t0 = time.perf_counter()
         try:
-            v = self.verifier.verify(d.frame, query, ref=d.ref)
+            found = d.ref.get("verdict") if isinstance(d.ref, dict) and d.ref.get("query") == query else None
+            # an eval-search candidate was already judged by the evaluator that found it
+            v = found or self.verifier.verify(d.frame, query, ref=d.ref)
         except Exception as e:                # evaluator down, no judge key, ...
             self.drone.hover(time.perf_counter() - t0)
             self._log("verify_error", frame=d.frame, query=query, error=str(e))

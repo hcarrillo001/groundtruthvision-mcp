@@ -112,6 +112,32 @@ class SimVerifier:
                        self.seconds, "sim")
 
 
+def crop_frame(frame: str, box, pad: float = 0.15, min_side: int = 448) -> str:
+    """Cut a detector's box out of a frame, with some margin, for the judge.
+    Small crops (a kid across the room, a cat on the floor) are enlarged so the
+    short side is at least `min_side` pixels: vision models see details such as
+    colours and faces better at that size. Saved as <frame>-crop-<n>.jpg."""
+    import uuid
+    from pathlib import Path
+    from PIL import Image
+    im = Image.open(frame).convert("RGB")
+    w, h = im.size
+    x0, y0, x1, y1 = box
+    px, py = (x1 - x0) * pad, (y1 - y0) * pad
+    l, t = max(0, int((x0 - px) * w)), max(0, int((y0 - py) * h))
+    r, b = min(w, int((x1 + px) * w)), min(h, int((y1 + py) * h))
+    if r - l < 8 or b - t < 8:
+        return frame
+    out = Path(frame).with_name(f"{Path(frame).stem}-crop-{uuid.uuid4().hex[:4]}.jpg")
+    piece = im.crop((l, t, r, b))
+    short = min(piece.size)
+    if short < min_side:
+        k = min(4.0, min_side / short)
+        piece = piece.resize((round(piece.width * k), round(piece.height * k)), Image.LANCZOS)
+    piece.save(out, quality=90)
+    return str(out)
+
+
 # ---------------------------------------------------------------------------
 # Whole-frame detector: no object detector at all
 # ---------------------------------------------------------------------------
