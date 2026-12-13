@@ -242,3 +242,46 @@ def test_short_answers_and_plain_yes_no(monkeypatch):
     assert sent["keep_alive"] == "30m" and sent["options"]["num_predict"] == 40
     assert "describe" not in sent["messages"][0]["content"].lower()
     assert sent["messages"][0]["content"].startswith("Is this in the image: blue backpack")
+
+
+def test_live_judge_checks_one_tracked_box(tmp_path):
+    """Live video: YOLO tags each box with the targets it could be; the judge
+    then checks one box at a time on its own crop."""
+    b = Bench(tmp_path)
+    b._detectors["yolo"] = TwoBoxYolo()
+    b._verifiers[("crop", "")] = CropColourJudge()
+    boxes = b.live_boxes(_two_backpacks(), ["blue backpack", "kid in grey shirt"], "yolo")["boxes"]
+    assert all(x["targets"] == ["blue backpack"] for x in boxes)   # not the person target
+    left, right = (b.judge_box(_two_backpacks(), x["box"], "blue backpack", "crop", track=i)
+                   for i, x in enumerate(boxes))
+    assert left["confirmed"] is False and right["confirmed"] is True and right["track"] == 1
+    with pytest.raises(ValueError):
+        b.judge_box(_two_backpacks(), None, "blue backpack", "crop")
+
+
+def test_ollama_model_is_one_you_have(monkeypatch):
+    from groundtruthvision_mcp import perception
+    monkeypatch.delenv("OLLAMA_VISION_MODEL", raising=False)
+    monkeypatch.setattr(perception, "installed_ollama_models",
+                        lambda url=None: ["moondream:latest", "gemma3:4b", "llama3:8b"])
+    assert perception.pick_ollama_model() == "gemma3:4b"
+    assert perception.OllamaVerifier().model == "gemma3:4b"
+    monkeypatch.setenv("OLLAMA_VISION_MODEL", "moondream")
+    assert perception.pick_ollama_model() == "moondream"
+
+
+def test_missing_ollama_model_says_what_to_do(monkeypatch):
+    import io
+    import urllib.error
+    import urllib.request
+    from groundtruthvision_mcp import perception
+
+    def not_found(req, timeout=0):
+        raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, io.BytesIO(b""))
+
+    monkeypatch.setattr(urllib.request, "urlopen", not_found)
+    monkeypatch.setattr(perception, "installed_ollama_models", lambda url=None: ["gemma3:4b"])
+    v = perception.OllamaVerifier(model="qwen3-vl:4b")
+    with pytest.raises(RuntimeError) as e:
+        v.verify(str(ROOT / "sim/photos/blue_backpack.png"), "blue backpack")
+    assert "qwen3-vl:4b" in str(e.value) and "gemma3:4b" in str(e.value)

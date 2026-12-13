@@ -23,7 +23,7 @@ better evidenced, or proposals cheaper.
 - `retrieval.py`: MCP client to retriEVAL (`RetrievalVerifier`)
 - `drone.py`: `Drone` protocol, `SimDrone`, `World` (loaded from `sim/worlds/*.json`)
 - `camera.py`: `CameraDrone`, camera mode (`DRONE_DRIVER=camera`): webcam, video file or photo folder, nothing flies. `camera_test.py` runs a whole mission on it from the command line
-- `oversight.py` + `groundtruthvision_mcp/oversight.py`/`.html` (Oversight): local web page (stdlib server, port 8765) with the browser's camera; checks listed targets live with a chosen evaluator, logs to `runs/oversight/checks.jsonl`. With YOLO: live boxes over the video (`/api/boxes`), and each box judged on its own crop (`crop()`), green ✓ / red ✗. Missions still judge the whole frame per candidate
+- `oversight.py` + `groundtruthvision_mcp/oversight.py`/`.html` (Oversight): local web page (stdlib server, port 8765) with the browser's camera; checks listed targets live with a chosen evaluator, logs to `runs/oversight/checks.jsonl`. With YOLO: live boxes over the video (`/api/boxes`), and each box judged on its own crop (`crop()`), green ✓ / red ✗. Live judge (video): YOLO tracks every frame, the judge checks tracked boxes one at a time (`/api/judge`) and re-checks every 10 s. Model races (`gemma3:4b, moondream`) and short answers (`OLLAMA_SHORT=1`). Missions still judge the whole frame per candidate
 - `yolo.py`: hybrid detector: standard YOLO (`yolo11s.pt`, COCO classes: people, animals, everyday objects) plus YOLO-World for other words; `target_class()` maps "kid in grey shirt" -> person, "puppy" -> dog. COCO path verified on real photos; YOLO-World path needs CLIP (downloads on first use)
 - `evalsearch.py`: recognition by evaluation. `EvalSearchDetector` finds a target with the evaluator alone (zooms into the best of 5 overlapping tiles while the score rises; final box = union of equally good final tiles). `SmartDetector`: YOLO + judge first, eval search when YOLO fails or doesn't know the class. Candidates carry their verdict in `ref` so missions/Oversight don't judge twice. Tested with stand-in judges only so far
 - `relations.py`: relationships ("backpack on top of a chair"): `parse_relation()` splits subject / relation / reference; `geometry()` rules out impossible pairs instantly; `RelationDetector` judges a crop holding both boxes (or a wide crop when the reference can't be boxed, e.g. "the floor"). Used first by `SmartDetector` when the target has a relationship
@@ -35,7 +35,7 @@ better evidenced, or proposals cheaper.
 
 ```bash
 pip install -r requirements.txt
-python -m pytest -q        # 63 tests, no network or keys needed
+python -m pytest -q        # 66 tests, no network or keys needed
 python run.py              # MCP over stdio
 ```
 
@@ -56,7 +56,7 @@ The full list is in the `server.py` docstring and the README.
 
 Done:
 - Simulator end to end: scan, verify, approach, report, flight logs.
-- Camera mode: webcam / video / photo folder with `WholeFrameDetector` or YOLO. Folder and video are covered by tests (63 pass); the webcam itself and YOLO on real frames still need a run on the laptop.
+- Camera mode: webcam / video / photo folder with `WholeFrameDetector` or YOLO. Folder and video are covered by tests (66 pass); the webcam itself and YOLO on real frames still need a run on the laptop.
 - retriEVAL integration (candidate checks, `check_claim`, `report_mission`).
 - Tello driver and YOLO-World detector written but never run.
 

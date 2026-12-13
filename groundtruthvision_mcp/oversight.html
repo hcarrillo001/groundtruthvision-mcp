@@ -143,6 +143,9 @@ black backpack</textarea>
           <select id="detector"></select>
           <label class="hint" style="margin:6px 0 0; cursor:pointer" title="Boxes need the YOLO detector: pip install ultralytics">
             <input type="checkbox" id="boxesOn"> Live boxes <span id="boxInfo"></span></label>
+          <label class="hint" style="margin:4px 0 0; cursor:pointer"
+                 title="Live video: YOLO follows every box, the judge checks one box after another in the background and re-checks every few seconds; each verdict stays on its box as it moves">
+            <input type="checkbox" id="judgeOn"> Live judge (video) <span id="judgeInfo"></span></label>
           <label for="camera" style="margin-top:6px">Camera</label>
           <select id="camera"><option value="">Default camera</option></select>
         </div>
@@ -335,6 +338,7 @@ function onEvent(ev) {
   if (ev.kind === "frame" && ev.judges && ev.judges.length)
     ev.targets = ev.targets.flatMap(t => ev.judges.map(j => `${t} · ${j}`));
   addLine(ev);
+  if (ev.kind === "live_verdict") { score({...ev, target: ev.target + " (live)"}); return; }
   if (ev.kind === "frame") {
     if (!boxesOn) tracks = [];
     searchTiles = []; refBoxes = [];
@@ -392,6 +396,11 @@ function addLine(ev) {
       msg = `${esc(ev.target)} · <b>${ev.confirmed ? "✓ CONFIRMED" : "✗ REJECTED"}</b> score ${(ev.score ?? 0).toFixed(2)}${how}` +
             ` · ${(ev.seconds ?? 0).toFixed(1)} s <span class="why">— ${esc(ev.why)}</span>`;
     }
+  } else if (ev.kind === "live_verdict") {
+    cls = ev.confirmed ? "ok" : "no";
+    msg = `live · ${esc(ev.target)} · box ${ev.track} at ${Math.round((ev.box[0] + ev.box[2]) * 50)}% across · ` +
+          `<b>${ev.confirmed ? "✓" : "✗"}</b> ${(ev.score ?? 0).toFixed(2)} · ${(ev.seconds ?? 0).toFixed(1)} s` +
+          (ev.why ? ` <span class="why">— ${esc(ev.why)}</span>` : "");
   } else if (ev.kind === "cancel") {
     msg = "stopping the current check (targets changed or live checks stopped)…";
   } else if (ev.kind === "pair") {
@@ -446,13 +455,22 @@ function bestTrack(box, min = 0.25) {
   for (const t of tracks) { const s = iou(t.box, box); if (s > score) { score = s; best = t; } }
   return best;
 }
+let nextTrack = 1, lost = [];          // lost: boxes YOLO missed for a moment
+const LOST_MS = 1500;
 function updateTracks(boxes) {
-  const prev = tracks;
+  const now = Date.now(), prev = tracks.filter(t => !t.fromCheck).concat(lost), used = new Set();
   tracks = boxes.map(b => {
     let match = null, score = 0.25;
-    for (const t of prev) { const s = t.label === b.label ? iou(t.box, b.box) : 0; if (s > score) { score = s; match = t; } }
-    return {box: b.box, label: b.label, conf: b.confidence, verdicts: match ? match.verdicts : {}};
+    for (const t of prev) {
+      const s = !used.has(t) && t.label === b.label ? iou(t.box, b.box) : 0;
+      if (s > score) { score = s; match = t; }
+    }
+    if (match) used.add(match);
+    return {id: match ? match.id : nextTrack++, box: b.box, label: b.label, conf: b.confidence,
+            targets: b.targets || [], seen: now, verdicts: match ? match.verdicts : {}};
   });
+  // keep a missed box's verdicts briefly, so a blink of the detector doesn't lose them
+  lost = prev.filter(t => !used.has(t) && now - t.seen < LOST_MS);
   draw();
 }
 function markBox(box, target, state, score) {
@@ -467,6 +485,7 @@ function labelFor(t) {
   const ok = vs.filter(([, v]) => v.state === "ok").sort((a, b) => b[1].score - a[1].score)[0];
   if (ok) return {cls: "ok", text: `✓ ${ok[0]} ${ok[1].score.toFixed(2)}`};
   if (vs.some(([, v]) => v.state === "ask")) return {cls: "ask", text: `${t.label} · checking…`};
+  if (vs.length && vs.every(([, v]) => v.state === "pending")) return {cls: "ask", text: `${t.label} · checking…`};
   const no = vs.filter(([, v]) => v.state === "no").sort((a, b) => b[1].score - a[1].score)[0];
   if (no) return {cls: "no", text: `✗ not ${no[0]} ${no[1].score.toFixed(2)}`};
   return {cls: "cand", text: `${t.label}${t.conf != null ? " " + t.conf.toFixed(2) : ""}`};
@@ -545,11 +564,62 @@ async function boxLoop() {
   }
   requestAnimationFrame(boxLoop);
 }
+// ---------- live judge ----------
+// YOLO follows the boxes on every frame; the judge is slower (seconds), so it
+// works through them one at a time: boxes never judged first, then the one whose
+// verdict is oldest. Each verdict stays on its box while it moves.
+let judgeOn = false;
+const RECHECK_MS = 10000;
+function nextJob() {
+  const now = Date.now();
+  let best = null, age = -1;
+  for (const t of tracks) {
+    for (const target of t.targets || []) {
+      const v = t.verdicts[target];
+      if (v && (v.state === "pending" || v.state === "ask")) continue;
+      const a = v ? now - v.at : Infinity;
+      if ((!v || a > RECHECK_MS) && a > age) { age = a; best = {t, target}; }
+    }
+  }
+  return best;
+}
+async function judgeLoop() {
+  if (!judgeOn) return;
+  const job = boxesOn ? nextJob() : null;
+  const img = job ? grab(1280) : null;
+  if (!job || !img) { setTimeout(judgeLoop, 300); return; }
+  const {t, target} = job, verdicts = t.verdicts, before = verdicts[target];
+  verdicts[target] = before ? {...before, recheck: true} : {state: "pending", score: 0, at: Date.now()};
+  if (!before) draw();
+  try {
+    const r = await fetch("/api/judge", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({image: img, box: t.box, target, track: t.id, evaluator: $("evaluator").value,
+        model: $("model").disabled ? "" : $("model").value.trim(), short: $("short").checked})});
+    const out = await r.json();
+    if (!r.ok) throw new Error(out.error || r.statusText);
+    verdicts[target] = {state: out.confirmed ? "ok" : "no", score: out.score, at: Date.now()};
+    $("judgeInfo").textContent = `· ${out.seconds.toFixed(1)} s per box`;
+  } catch (e) {
+    verdicts[target] = before || {state: "no", score: 0, at: Date.now()};
+    $("error").textContent = "Live judge: " + e.message;
+    await new Promise(res => setTimeout(res, 2000));
+  }
+  draw();
+  setTimeout(judgeLoop, 0);
+}
+$("judgeOn").onchange = () => {
+  judgeOn = $("judgeOn").checked;
+  if (judgeOn && !boxesOn && !$("boxesOn").disabled) { $("boxesOn").checked = true; $("boxesOn").onchange(); }
+  if (judgeOn) { setLive(false); judgeLoop(); } else $("judgeInfo").textContent = "";
+};
+
 function syncBoxes() {
   const yolo = ["yolo", "smart"].includes($("detector").value);
-  $("boxesOn").disabled = !yolo;
+  $("boxesOn").disabled = !yolo; $("judgeOn").disabled = !yolo;
   $("boxesOn").parentElement.style.opacity = yolo ? 1 : .5;
+  $("judgeOn").parentElement.style.opacity = yolo ? 1 : .5;
   if (!yolo && boxesOn) { $("boxesOn").checked = false; boxesOn = false; }
+  if (!yolo && judgeOn) { $("judgeOn").checked = false; judgeOn = false; }
 }
 $("boxesOn").onchange = () => {
   boxesOn = $("boxesOn").checked;

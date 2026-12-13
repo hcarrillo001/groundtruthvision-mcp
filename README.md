@@ -107,7 +107,7 @@ Landing and emergency stop are never refused.
 
 ```bash
 pip install -r requirements.txt
-python -m pytest -q                 # 63 tests, no drone, network or API key needed
+python -m pytest -q                 # 66 tests, no drone, network or API key needed
 python run.py                       # MCP over stdio
 ```
 
@@ -159,6 +159,13 @@ its own chip and scoreboard row, so you see which is right and how fast.
 **Short answers** asks the judge only for yes/no and a score (no description or
 reason), which is much faster; `OLLAMA_SHORT=1` does the same for missions.
 Changing the targets stops a check that is still running.
+
+**Live judge (video).** Tick it (needs YOLO): YOLO follows every box on every
+frame, and the judge works through the boxes one at a time in the background,
+never-judged boxes first, then re-checks each about every 10 s. Each ✓/✗ stays
+on its box as it moves. Relationships get the box's surroundings. Best with
+Short answers and a small model (moondream). If no model is named, Oversight
+uses the best vision model you have installed in Ollama.
 
 **Detector.** Two YOLO models, each where it is strongest: a standard YOLO
 (`yolo11s.pt`) for people, animals and the other everyday things it was trained

@@ -190,6 +190,42 @@ position ("on a chair"). Lighting can shift colours a little.
 Reply with JSON only: {{"match": true or false, "confidence": 0.0-1.0}}"""
 
 
+# Vision models we know work as judges, best first. Used to pick one that is
+# actually installed when OLLAMA_VISION_MODEL isn't set.
+_OLLAMA_PREFERRED = ["qwen3-vl:4b", "qwen3-vl:2b", "gemma3:4b", "qwen2.5vl:3b", "moondream",
+                     "granite3.2-vision", "qwen3-vl:8b", "qwen2.5vl:7b", "gemma3:12b",
+                     "llava-phi3", "minicpm-v", "llama3.2-vision", "llava"]
+_OLLAMA_URL = "http://localhost:11434/api/chat"
+
+
+def installed_ollama_models(url: str | None = None) -> list[str]:
+    """Names of the models in the local Ollama ([] if Ollama isn't running)."""
+    import urllib.request
+    base = (url or os.environ.get("OLLAMA_URL", _OLLAMA_URL)).split("/api/")[0]
+    try:
+        with urllib.request.urlopen(base + "/api/tags", timeout=1.5) as r:
+            return [m["name"] for m in json.loads(r.read()).get("models", [])]
+    except Exception:
+        return []
+
+
+def _has(installed: list[str], name: str) -> bool:
+    """'moondream' is installed as 'moondream:latest'."""
+    return any(m == name or m == name + ":latest" for m in installed)
+
+
+def pick_ollama_model(url: str | None = None) -> str:
+    """OLLAMA_VISION_MODEL if set, else the best known vision model you have
+    installed, else qwen3-vl:4b (which then needs `ollama pull qwen3-vl:4b`)."""
+    if os.environ.get("OLLAMA_VISION_MODEL"):
+        return os.environ["OLLAMA_VISION_MODEL"]
+    installed = installed_ollama_models(url)
+    for name in _OLLAMA_PREFERRED:
+        if _has(installed, name):
+            return name
+    return "qwen3-vl:4b"
+
+
 class OllamaVerifier:
     """Asks a vision model running locally in Ollama. Install Ollama, then e.g.
     `ollama pull qwen3-vl:4b` (the default: small, about 3.3 GB) and, to
@@ -199,13 +235,14 @@ class OllamaVerifier:
 
     def __init__(self, model: str | None = None, url: str | None = None, timeout: float = 60,
                  short: bool | None = None):
-        self.model = model or os.environ.get("OLLAMA_VISION_MODEL", "qwen3-vl:4b")
-        self.url = url or os.environ.get("OLLAMA_URL", "http://localhost:11434/api/chat")
+        self.url = url or os.environ.get("OLLAMA_URL", _OLLAMA_URL)
+        self.model = model or pick_ollama_model(self.url)
         self.timeout = timeout
         # OLLAMA_SHORT=1: short answers (faster, no reason given)
         self.short = os.environ.get("OLLAMA_SHORT", "") == "1" if short is None else short
 
     def verify(self, frame: str, query: str, ref=None) -> Verdict:
+        import urllib.error
         import urllib.request
         with open(frame, "rb") as f:
             image = base64.b64encode(f.read()).decode("ascii")
@@ -220,8 +257,21 @@ class OllamaVerifier:
         req = urllib.request.Request(self.url, data=json.dumps(payload).encode(),
                                      headers={"Content-Type": "application/json"})
         t0 = time.perf_counter()
-        with urllib.request.urlopen(req, timeout=self.timeout) as r:
-            content = json.loads(r.read())["message"]["content"]
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                content = json.loads(r.read())["message"]["content"]
+        except urllib.error.HTTPError as e:
+            if e.code == 404:          # Ollama's answer for a model that isn't installed
+                have = [m for m in installed_ollama_models(self.url)]
+                raise RuntimeError(
+                    f"Ollama doesn't have the model '{self.model}'. "
+                    + (f"Installed: {', '.join(have)}. Type one in the Model box, or run: "
+                       if have else "Run: ")
+                    + f"ollama pull {self.model}") from None
+            raise
+        except urllib.error.URLError:
+            raise RuntimeError("Can't reach Ollama. Is it running? Open the Ollama app, "
+                               "or run: ollama serve") from None
         return _parse_verdict(content, time.perf_counter() - t0, self.model)
 
 

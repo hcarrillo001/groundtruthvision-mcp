@@ -27,7 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from .drone import DroneState
-from .perception import (OllamaVerifier, OpenAIVisionVerifier, SimVerifier,
+from .perception import (OllamaVerifier, pick_ollama_model, OpenAIVisionVerifier, SimVerifier,
                          WholeFrameDetector)
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -97,7 +97,7 @@ class Bench:
         evaluators = ["retrieval", "ollama", "openai", "sim"]
         default = os.environ.get("DRONE_VERIFIER", "").lower() or default_evaluator()
         return {"evaluators": evaluators, "default_evaluator": default,
-                "ollama_model": os.environ.get("OLLAMA_VISION_MODEL", "qwen3-vl:4b"),
+                "ollama_model": pick_ollama_model(),
                 "detectors": (["smart", "yolo"] if importlib.util.find_spec("ultralytics") else [])
                              + ["eval", "frame"],
                 "log": str(self.out / "checks.jsonl")}
@@ -176,7 +176,37 @@ class Bench:
         det = self.detector("yolo")
         with self._det_lock:
             boxes = det.boxes(Image.open(io.BytesIO(image)).convert("RGB"), nouns)
+        # which targets each box could be ("kid in grey shirt" and "man with glasses"
+        # are both person boxes): the live judge checks each one on that box
+        from .yolo import target_class
+        for b in boxes:
+            b["targets"] = [t for t in nouns if target_class(t) == b["label"]]
         return {"boxes": boxes, "seconds": round(time.perf_counter() - t0, 3)}
+
+    # -- live judge: one tracked box at a time, while the video keeps running -------
+    def judge_box(self, image: bytes, box, target: str, evaluator: str, model: str = "",
+                  short: bool = False, track: int = 0) -> dict:
+        """Judge one box from the live video. The page tracks boxes with YOLO on
+        every frame and sends the box that most needs a verdict; the verdict then
+        stays on that box as it moves. Relationships ("backpack on a chair") get
+        the box's surroundings, so the judge can see the other thing."""
+        from .mission import CONFIRM_AT
+        from .relations import parse_relation, widen
+        target = target.strip()
+        if not target or not box or len(box) != 4:
+            raise ValueError("Need a box and a target.")
+        model = (model.split(",")[0]).strip()       # a race uses the first model live
+        frame = self.save_frame(image)
+        region = widen(box, 1.0) if parse_relation(target) else box
+        piece = crop(frame, region)
+        ver = self.verifier(evaluator, model, short)
+        with self._lock:                            # one judge call at a time
+            v = ver.verify(piece, target)
+        row = {"target": target, "track": track, "box": list(box), "match": v.match,
+               "score": round(presence(v), 2), "confirmed": bool(v.match and v.confidence >= CONFIRM_AT),
+               "why": v.why, "seconds": round(v.seconds, 2), "model": v.model}
+        self.emit("live_verdict", **row)
+        return row
 
     # -- one check -----------------------------------------------------------------
     KEEP_FRAMES = int(os.environ.get("OVERSIGHT_KEEP_FRAMES", "300"))
@@ -395,7 +425,7 @@ def _handler(bench: Bench):
             if self.path == "/api/cancel":
                 bench.cancel()
                 return self._json(200, {"ok": True})
-            if self.path not in ("/api/check", "/api/boxes"):
+            if self.path not in ("/api/check", "/api/boxes", "/api/judge"):
                 return self._json(404, {"error": "not found"})
             try:
                 n = int(self.headers.get("Content-Length", "0"))
@@ -404,7 +434,11 @@ def _handler(bench: Bench):
                 req = json.loads(self.rfile.read(n))
                 data = req.get("image", "")
                 image = base64.b64decode(data.split(",", 1)[-1])
-                if self.path == "/api/boxes":
+                if self.path == "/api/judge":
+                    out = bench.judge_box(image, req.get("box"), req.get("target", ""),
+                                          req.get("evaluator", "sim"), req.get("model", ""),
+                                          bool(req.get("short")), int(req.get("track") or 0))
+                elif self.path == "/api/boxes":
                     out = bench.live_boxes(image, req.get("targets", []),
                                            req.get("detector", "yolo"))
                 else:
