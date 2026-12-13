@@ -87,7 +87,7 @@ Landing and emergency stop are never refused.
 
 ```bash
 pip install -r requirements.txt
-python -m pytest -q                 # 50 tests, no drone, network or API key needed
+python -m pytest -q                 # 55 tests, no drone, network or API key needed
 python run.py                       # MCP over stdio
 ```
 
@@ -140,6 +140,18 @@ Words are mapped to what to box: *kid, man, toddler* are boxed as a person;
 *puppy, labrador* as a dog; *kitten* as a cat. The evaluator then judges the
 details ("kid in a grey shirt", "golden puppy") on each box, enlarged if small,
 and says what it saw.
+
+**Detector choices** (the Detector box on the page, or `DRONE_DETECTOR` for missions):
+
+| Choice | How it finds the target | Speed |
+|---|---|---|
+| **Smart** (default) | YOLO boxes, each judged; if none passes, or YOLO doesn't know the thing ("toy drone", "red ball"), the evals search for it themselves | YOLO-fast when it works |
+| **YOLO only** | YOLO boxes, each judged | ~0.3 s + one judge call per box |
+| **Evals only** | No YOLO: the evaluator looks at the whole frame, then zooms into the best of five overlapping tiles while the score rises; the last tiles that still pass are the box. Finds anything you can describe | 6 looks if absent, up to ~16 if found |
+| **Whole frame** | The whole picture to the judge, no box | one judge call |
+
+The page draws the evals' search as it happens: every tile it looked at, with
+its score, zooming in on the target.
 
 **Live boxes.** With `pip install ultralytics` (weights download on first use),
 tick *Live boxes*: the detector draws a

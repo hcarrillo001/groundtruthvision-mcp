@@ -96,3 +96,15 @@ def test_mission_reuses_the_search_verdict(tmp_path):
     r = m.scan_for("blue backpack")
     assert r["found"] is True and r["verify"]["confirmed"] is True
     assert judge.calls == search.calls               # verify reused the search's verdict
+
+
+def test_small_far_target_is_found_by_following_a_rising_score(tmp_path):
+    from PIL import Image
+    im = Image.new("RGB", (1280, 480), (225, 220, 210))
+    im.paste((30, 70, 220), (1100, 300, 1150, 360))       # ~0.5% of the frame
+    f = tmp_path / "wide.png"
+    im.save(f)
+    judge = BlueShareJudge()
+    (d,) = EvalSearchDetector(judge).detect(Still(str(f)), "blue backpack")
+    x0, y0, x1, y1 = d.box
+    assert x0 <= 1125 / 1280 <= x1 and y0 <= 330 / 480 <= y1

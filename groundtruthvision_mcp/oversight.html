@@ -198,8 +198,10 @@ async function loadConfig() {
                  sim: "Simulator stand-in"};
   $("evaluator").innerHTML = c.evaluators.map(e =>
     `<option value="${e}" ${e === c.default_evaluator ? "selected" : ""}>${names[e] || e}</option>`).join("");
-  $("detector").innerHTML = c.detectors.map(d =>
-    `<option value="${d}" ${d === "yolo" ? "selected" : ""}>${d === "yolo" ? "YOLO-World" : "Whole frame"}</option>`).join("");
+  const dnames = {smart: "Smart: YOLO, then evals", yolo: "YOLO only", eval: "Evals only (no YOLO)",
+                  frame: "Whole frame"};
+  $("detector").innerHTML = c.detectors.map((d, i) =>
+    `<option value="${d}" ${i === 0 ? "selected" : ""}>${dnames[d] || d}</option>`).join("");
   syncBoxes();
   $("model").dataset.ollama = c.ollama_model;
   syncModel();
@@ -282,10 +284,16 @@ function onEvent(ev) {
   addLine(ev);
   if (ev.kind === "frame") {
     if (!boxesOn) tracks = [];
+    searchTiles = [];
     $("chips").innerHTML = ev.targets.map(t =>
       `<span class="chip" data-t="${esc(t)}">${esc(t)} <small>waiting</small></span>`).join("");
     showStatus(`check #${ev.id}…`);
+  } else if (ev.kind === "search") {
+    searchTiles.push({box: ev.box, score: ev.score, match: ev.match, level: ev.level, at: Date.now()});
+    showStatus(`#${ev.id} evals zooming in on “${ev.target}” · level ${ev.level} · ${ev.score.toFixed(2)}`);
+    draw();
   } else if (ev.kind === "box_verdict") {
+    if (ev.final) searchTiles = [];
     markBox(ev.box, ev.target, ev.confirmed ? "ok" : "no", ev.score);
   } else if (ev.kind === "ask") {
     if (ev.box) markBox(ev.box, ev.target, "ask", null);
@@ -322,9 +330,15 @@ function addLine(ev) {
     if (ev.error) { cls = "err"; msg = `${esc(ev.target)} · evaluator error: ${esc(ev.error)}`; }
     else {
       cls = ev.confirmed ? "ok" : "no";
-      msg = `${esc(ev.target)} · <b>${ev.confirmed ? "✓ CONFIRMED" : "✗ REJECTED"}</b> score ${(ev.score ?? 0).toFixed(2)}` +
+      const how = ev.route === "eval" ? ` · found by evals in ${ev.search_calls} looks` :
+                  ev.route === "yolo" ? " · found by YOLO" : "";
+      msg = `${esc(ev.target)} · <b>${ev.confirmed ? "✓ CONFIRMED" : "✗ REJECTED"}</b> score ${(ev.score ?? 0).toFixed(2)}${how}` +
             ` · ${(ev.seconds ?? 0).toFixed(1)} s <span class="why">— ${esc(ev.why)}</span>`;
     }
+  } else if (ev.kind === "search") {
+    cls = ev.match && ev.score >= 0.5 ? "ok" : "";
+    msg = `${esc(ev.target)} · evals look ${ev.level === 0 ? "at the whole frame" : "closer (level " + ev.level + ")"}` +
+          ` at ${Math.round((ev.box[0] + ev.box[2]) * 50)}% across · ${ev.score.toFixed(2)} · ${ev.seconds.toFixed(1)} s`;
   } else if (ev.kind === "box_verdict") {
     cls = ev.confirmed ? "ok" : "no";
     msg = `${esc(ev.target)} · box at ${Math.round((ev.box[0] + ev.box[2]) * 50)}% across · <b>${ev.confirmed ? "✓" : "✗"}</b> ${(ev.score ?? 0).toFixed(2)} · ${(ev.seconds ?? 0).toFixed(1)} s`;
@@ -353,7 +367,7 @@ function score(ev) {
 // ---------- live boxes ----------
 // tracks: boxes from the detector, matched frame to frame by overlap so a box
 // keeps the verdict the evaluator gave it while it moves.
-let boxesOn = false, tracks = [], boxErrShown = false;
+let boxesOn = false, tracks = [], boxErrShown = false, searchTiles = [];
 const VERDICT_TTL = 20000;           // ms a verdict stays on a box without a new check
 function iou(a, b) {
   const x0 = Math.max(a[0], b[0]), y0 = Math.max(a[1], b[1]);
@@ -405,6 +419,23 @@ function draw() {
   const k = Math.min(W / vw, H / vh), ox = (W - vw * k) / 2, oy = (H - vh * k) / 2;
   const colors = {ok: "#3ecf7a", no: "#ff6b5e", ask: "#ffc845", cand: "#ffffff"};
   g.font = "600 13px system-ui, sans-serif";
+  // the evaluator's search: every tile it looked at, newest brightest
+  g.setLineDash([4, 4]);
+  searchTiles.forEach((t, i) => {
+    const [x0, y0, x1, y1] = t.box, fresh = i >= searchTiles.length - 5;
+    g.globalAlpha = fresh ? 0.95 : 0.35;
+    g.lineWidth = t.match && t.score >= 0.5 ? 2.5 : 1.5;
+    g.strokeStyle = t.match && t.score >= 0.5 ? "#ffc845" : "#9aa3b5";
+    g.strokeRect(ox + x0 * vw * k, oy + y0 * vh * k, (x1 - x0) * vw * k, (y1 - y0) * vh * k);
+    if (fresh) {
+      g.fillStyle = "rgba(0,0,0,.6)";
+      g.fillRect(ox + x0 * vw * k + 2, oy + y1 * vh * k - 18, 40, 16);
+      g.fillStyle = "#fff"; g.font = "11px system-ui, sans-serif";
+      g.fillText(t.score.toFixed(2), ox + x0 * vw * k + 6, oy + y1 * vh * k - 6);
+      g.font = "600 13px system-ui, sans-serif";
+    }
+  });
+  g.globalAlpha = 1; g.setLineDash([]);
   for (const t of tracks) {
     const [x0, y0, x1, y1] = t.box;
     const x = ox + x0 * vw * k, y = oy + y0 * vh * k, w = (x1 - x0) * vw * k, h = (y1 - y0) * vh * k;
@@ -440,7 +471,7 @@ async function boxLoop() {
   requestAnimationFrame(boxLoop);
 }
 function syncBoxes() {
-  const yolo = $("detector").value === "yolo";
+  const yolo = ["yolo", "smart"].includes($("detector").value);
   $("boxesOn").disabled = !yolo;
   $("boxesOn").parentElement.style.opacity = yolo ? 1 : .5;
   if (!yolo && boxesOn) { $("boxesOn").checked = false; boxesOn = false; }

@@ -9,7 +9,8 @@ Configuration (environment variables):
                        flies) or "tello"
   DRONE_CAMERA         camera mode's source: webcam index (default 0), a video
                        file, or a folder of photos
-  DRONE_DETECTOR       camera/tello: "yolo", "eval" (the evaluator finds the
+  DRONE_DETECTOR       camera/tello: "smart" (YOLO, then the evaluator's own
+                       search when YOLO can't find it), "yolo", "eval" (the evaluator finds the
                        target itself by zooming in, no YOLO) or "frame" (whole
                        frame to the evaluator). Camera default: yolo if
                        ultralytics is installed, else frame
@@ -93,6 +94,14 @@ def real_detector(default: str = "", verifier=None):
     if name == "eval":
         from .evalsearch import EvalSearchDetector
         return EvalSearchDetector(verifier)
+    if name == "smart":
+        from .evalsearch import SmartDetector
+        import importlib.util as iu
+        yolo = None
+        if iu.find_spec("ultralytics"):
+            from .yolo import YoloWorldDetector
+            yolo = YoloWorldDetector()
+        return SmartDetector(verifier, yolo)
     if not name:
         import importlib.util
         name = "yolo" if importlib.util.find_spec("ultralytics") else "frame"

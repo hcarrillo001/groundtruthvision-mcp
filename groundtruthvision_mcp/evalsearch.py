@@ -4,14 +4,15 @@ The evaluator (retriEVAL, or a vision model judge) is the only thing that looks.
 It is asked the same question about smaller and smaller parts of the frame, and
 the search follows the score:
 
-  1. The whole frame: "is there a kid in a grey shirt?" If not, look a little
-     closer anyway (a small or distant target can be missed in a big frame):
-     check the five tiles of the first split. Nothing there: not present.
+  1. The whole frame: "is there a kid in a grey shirt?"
   2. Split the region into five overlapping tiles (four corners and the
      centre), ask about each, and move into the best one.
-  3. Stop when zooming in no longer helps: the best tile scores clearly lower
-     than the region it came from, which means the tile has become smaller than
-     the target. The last region that still scored high is the box.
+  3. Before the target is seen, keep zooming while the score rises: a small or
+     distant target fills more of a smaller tile, so a rising score means
+     something is there. A flat score means it isn't (6 looks, then stop).
+  4. Once seen, stop when zooming in no longer helps: the best tile scores
+     clearly lower, so the tile has become smaller than the target. The last
+     region that still scored high is the box.
 
 It needs no list of classes, so it finds anything that can be described in
 words ("the dog's red ball", "my blue water bottle"), and every box comes with
@@ -45,12 +46,13 @@ class EvalSearchDetector:
     in `ref`, so it need not be judged twice."""
 
     def __init__(self, verifier, present_at: float = 0.5, depth: int = 3, tile_size: float = 0.6,
-                 give_up: float = 0.1, on_step: Optional[Callable] = None):
+                 give_up: float = 0.1, rising: float = 0.05, on_step: Optional[Callable] = None):
         self.verifier = verifier
         self.present_at = present_at   # a score at least this means "it's in here"
         self.depth = depth             # zoom levels below the whole frame
         self.tile_size = tile_size
         self.give_up = give_up         # stop zooming when the best tile scores this much lower
+        self.rising = rising           # before it's seen: keep zooming while the score rises this much
         self.on_step = on_step         # on_step(box, verdict, level): to show the search live
         self.calls = 0
 
@@ -62,6 +64,11 @@ class EvalSearchDetector:
             self.on_step(region, v, level)
         return v, image
 
+    def _rising(self, before: float, after: float) -> bool:
+        """A closer look helps: the score rose by `rising`, or by half again
+        (a small target's score grows by multiplying as tiles shrink around it)."""
+        return after >= before + self.rising or (after >= 0.05 and after >= before * 1.5)
+
     def detect(self, drone, query: str) -> List[Detection]:
         if not drone.state.flying:
             return []
@@ -69,23 +76,28 @@ class EvalSearchDetector:
         t0 = time.perf_counter()
         frame = drone.capture("search")
         best_v, best_img = self._ask(frame, FULL, query, 0)
-        region = FULL
-        if best_v.confidence < self.present_at:
-            # look closer once before giving up: small targets hide in big frames
-            found = [(r, *self._ask(frame, r, query, 1)) for r in tiles(FULL, self.tile_size)]
-            r, v, img = max(found, key=lambda f: f[1].confidence)
-            if v.confidence < self.present_at:
-                return []
-            region, best_v, best_img = r, v, img
-        level = 1 if region != FULL else 0
+        region, level, accepted = FULL, 0, []
         while level < self.depth:
             found = [(r, *self._ask(frame, r, query, level + 1))
                      for r in tiles(region, self.tile_size)]
             r, v, img = max(found, key=lambda f: f[1].confidence)
-            if v.confidence < self.present_at or v.confidence < best_v.confidence - self.give_up:
-                break                  # the tiles got smaller than the target
-            region, best_v, best_img = r, v, img
+            if best_v.confidence >= self.present_at:
+                # tracking a target we've seen: stop once the tiles cut it
+                if v.confidence < self.present_at or v.confidence < best_v.confidence - self.give_up:
+                    break
+            elif not self._rising(best_v.confidence, v.confidence):
+                break                  # not seen, and looking closer doesn't help: absent
+            region, best_v, best_img, accepted = r, v, img, found
             level += 1
+        if best_v.confidence < self.present_at:
+            return []
+        # one tile can cut the target and still pass; every tile at the final
+        # level that scored as well covers the rest of it
+        hits = [r for r, v, _ in accepted
+                if v.confidence >= max(self.present_at, best_v.confidence - self.give_up)]
+        if len(hits) > 1:
+            region = (min(h[0] for h in hits), min(h[1] for h in hits),
+                      max(h[2] for h in hits), max(h[3] for h in hits))
         x0, y0, x1, y1 = region
         angle = ((x0 + x1) / 2 - 0.5) * 82.0
         return [Detection(object_noun(query), round(best_v.confidence, 2), round(angle, 1),
@@ -106,3 +118,43 @@ def _distance(region, query) -> float:
     frac = max(0.05, region[3] - region[1])
     # vertical field of view about 62 degrees on a 4:3 camera
     return round(height / (2 * frac * math.tan(math.radians(31))))
+
+
+class SmartDetector:
+    """YOLO when it can, the evaluator's own search when it can't.
+
+    - The target is something YOLO knows (person, dog, cup, ...): YOLO boxes,
+      each judged on its crop. A confirmed box is returned straight away.
+    - YOLO found nothing, none of its boxes passed, or the target is outside
+      YOLO's classes ("the toy drone", "the dog's red ball"): eval search.
+
+    Every candidate it returns has already been judged (`ref["verdict"]`), so
+    missions and Oversight don't judge it twice."""
+
+    def __init__(self, verifier, yolo=None, on_step=None, on_candidate=None, confirm_at: float = 0.7):
+        self.verifier, self.yolo = verifier, yolo
+        self.search = EvalSearchDetector(verifier, on_step=on_step)
+        self.on_candidate = on_candidate      # on_candidate(detection, verdict): YOLO box judged
+        self.confirm_at = confirm_at
+        self.route = ""                       # "yolo" or "eval": how the last target was found
+        self.rejected: list = []              # YOLO boxes the judge turned down, last detect
+
+    def detect(self, drone, query: str) -> List[Detection]:
+        from .yolo import COCO, target_class
+        self.rejected = []
+        if self.yolo is not None and target_class(query) in COCO:
+            for d in self.yolo.detect(drone, query)[:3]:
+                img = crop_frame(d.frame, d.box) if d.box else d.frame
+                v = self.verifier.verify(img, query)
+                if self.on_candidate:
+                    self.on_candidate(d, v)
+                d.frame, d.ref = img, {"query": query, "verdict": v, "route": "yolo"}
+                if v.match and v.confidence >= self.confirm_at:
+                    self.route = "yolo"
+                    return [d]
+                self.rejected.append(d)
+        self.route = "eval"
+        found = self.search.detect(drone, query)
+        for d in found:
+            d.ref["route"] = "eval"
+        return found or self.rejected[:1]     # a judged rejection still shows what was seen

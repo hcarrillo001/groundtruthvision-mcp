@@ -84,7 +84,8 @@ class Bench:
         default = os.environ.get("DRONE_VERIFIER", "").lower() or default_evaluator()
         return {"evaluators": evaluators, "default_evaluator": default,
                 "ollama_model": os.environ.get("OLLAMA_VISION_MODEL", "qwen3-vl:4b"),
-                "detectors": ["frame"] + (["yolo"] if importlib.util.find_spec("ultralytics") else []),
+                "detectors": (["smart", "yolo"] if importlib.util.find_spec("ultralytics") else [])
+                             + ["eval", "frame"],
                 "log": str(self.out / "checks.jsonl")}
 
     def verifier(self, name: str, model: str = ""):
@@ -113,12 +114,36 @@ class Bench:
                 self._detectors[name] = WholeFrameDetector()
         return self._detectors[name]
 
+    def _searcher(self, kind: str, ver, cid: int, target: str):
+        """An eval-search or Smart detector for one target, reporting every step
+        to the page: each tile the evaluator looks at, each YOLO box it judges."""
+        from .evalsearch import EvalSearchDetector, SmartDetector
+        from .mission import CONFIRM_AT
+
+        def step(region, v, level):
+            self.emit("search", id=cid, target=target, box=list(region), level=level,
+                      score=round(v.confidence, 2), match=v.match, why=v.why,
+                      seconds=round(v.seconds, 2))
+
+        if kind == "eval":
+            return EvalSearchDetector(ver, on_step=step)
+
+        def judged(d, v):
+            self.emit("box_verdict", id=cid, target=target, box=d.box,
+                      detector_confidence=d.confidence, score=round(v.confidence, 2),
+                      confirmed=bool(v.match and v.confidence >= CONFIRM_AT), why=v.why,
+                      seconds=round(v.seconds, 2))
+
+        yolo = _Locked(self.detector("yolo"), self._det_lock) \
+            if importlib.util.find_spec("ultralytics") else None
+        return SmartDetector(ver, yolo, on_step=step, on_candidate=judged)
+
     # -- live boxes ------------------------------------------------------------------
     def live_boxes(self, image: bytes, targets: list[str], detector: str = "yolo") -> dict:
         """Detector only, as fast as it runs, for the boxes drawn over the video.
         No evaluator and nothing saved: the checks colour the boxes in."""
-        if detector != "yolo":
-            return {"boxes": [], "note": "Live boxes need the YOLO detector."}
+        if detector not in ("yolo", "smart"):
+            return {"boxes": [], "note": "Live boxes need the YOLO or Smart detector."}
         import io
         from PIL import Image
         nouns = [t for t in targets if t.strip()]
@@ -167,48 +192,69 @@ class Bench:
             t_all = time.perf_counter()
             self.emit("frame", id=cid, frame="/frames/" + Path(frame).name,
                       targets=targets, evaluator=evaluator, detector=detector)
-            det, ver = self.detector(detector), self.verifier(evaluator, model)
+            ver = self.verifier(evaluator, model)
             name = getattr(ver, "model", evaluator)
             results = []
             for target in targets:
+                searching = detector in ("eval", "smart")
+                det = self._searcher(detector, ver, cid, target) if searching else self.detector(detector)
                 t0 = time.perf_counter()
-                with self._det_lock:
-                    cands = det.detect(drone, target)
+                try:
+                    if searching:
+                        cands = det.detect(drone, target)
+                    else:
+                        with self._det_lock:
+                            cands = det.detect(drone, target)
+                except Exception as e:      # evaluator down, model missing, YOLO not installed
+                    row = {"target": target, "candidates": 0, "confirmed": False, "match": False,
+                           "score": 0.0, "why": "", "error": str(e), "seconds": 0.0}
+                    self.emit("verdict", id=cid, **row)
+                    results.append(row)
+                    continue
                 det_s = time.perf_counter() - t0
                 self.emit("detect", id=cid, target=target, candidates=len(cands),
                           seconds=round(det_s, 3), detector=detector,
                           boxes=[c.box for c in cands if c.box])
                 row = {"target": target, "candidates": len(cands), "detect_s": round(det_s, 2)}
+                if searching:
+                    row["route"] = getattr(det, "route", "eval")
+                    row["search_calls"] = getattr(getattr(det, "search", det), "calls", 0)
                 if not cands:
                     row.update(confirmed=False, match=False, score=0.0,
                                why="the detector found no candidate", seconds=0.0)
                 else:
                     best, boxes = None, []
                     for c in cands[:3]:         # a mission checks each candidate in turn
-                        self.emit("ask", id=cid, target=target, model=name, box=c.box)
-                        # a boxed candidate is judged on its own crop, so two look-alikes in
-                        # one frame get one verdict each
-                        frame_for_judge = crop(frame, c.box) if c.box else c.frame
-                        try:
-                            v = ver.verify(frame_for_judge, target)
-                        except Exception as e:  # evaluator down, no key, model missing
-                            row.update(confirmed=False, match=False, score=0.0,
-                                       why="", error=str(e), seconds=0.0)
-                            break
+                        judged = c.ref.get("verdict") if isinstance(c.ref, dict) else None
+                        if judged:              # the search already judged it
+                            v, frame_for_judge = judged, c.frame
+                        else:
+                            self.emit("ask", id=cid, target=target, model=name, box=c.box)
+                            # a boxed candidate is judged on its own crop, so two look-alikes
+                            # in one frame get one verdict each
+                            frame_for_judge = crop(frame, c.box) if c.box else c.frame
+                            try:
+                                v = ver.verify(frame_for_judge, target)
+                            except Exception as e:  # evaluator down, no key, model missing
+                                row.update(confirmed=False, match=False, score=0.0,
+                                           why="", error=str(e), seconds=0.0)
+                                break
                         ok = bool(v.match and v.confidence >= CONFIRM_AT)
                         if c.box:
                             b = {"box": c.box, "detector_confidence": c.confidence,
                                  "confirmed": ok, "score": round(v.confidence, 2), "why": v.why,
                                  "seconds": round(v.seconds, 2), "crop": frame_for_judge}
                             boxes.append(b)
-                            self.emit("box_verdict", id=cid, target=target, **b)
+                            if not judged or c.ref.get("route") != "yolo":
+                                self.emit("box_verdict", id=cid, target=target, final=True, **b)
                         if best is None or v.confidence > best[1].confidence:
                             best = (c, v)
                     if best:
                         c, v = best
                         row.update(confirmed=bool(v.match and v.confidence >= CONFIRM_AT),
                                    match=v.match, score=round(v.confidence, 2), why=v.why,
-                                   seconds=round(sum(b["seconds"] for b in boxes) or v.seconds, 2),
+                                   seconds=round(det_s if searching else
+                                                 (sum(b["seconds"] for b in boxes) or v.seconds), 2),
                                    model=v.model,
                                    detection={"confidence": c.confidence, "angle": c.angle,
                                               "distance_cm": c.distance_cm, "box": c.box})
@@ -225,6 +271,17 @@ class Bench:
 
 
 from .perception import crop_frame as crop  # noqa: E402  (kept for callers)
+
+
+class _Locked:
+    """A detector used under a lock: YOLO is shared by checks and live boxes."""
+
+    def __init__(self, det, lock):
+        self.det, self.lock = det, lock
+
+    def detect(self, drone, query):
+        with self.lock:
+            return self.det.detect(drone, query)
 
 
 def _handler(bench: Bench):
