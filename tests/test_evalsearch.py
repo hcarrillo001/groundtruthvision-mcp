@@ -108,3 +108,27 @@ def test_small_far_target_is_found_by_following_a_rising_score(tmp_path):
     (d,) = EvalSearchDetector(judge).detect(Still(str(f)), "blue backpack")
     x0, y0, x1, y1 = d.box
     assert x0 <= 1125 / 1280 <= x1 and y0 <= 330 / 480 <= y1
+
+
+class SureNoJudge:
+    """Like gemma3:4b in Oversight: answers "no" with confidence 0.6 to every
+    view ("fairly sure it's not there")."""
+    model = "sure-no"
+
+    def __init__(self):
+        self.calls = 0
+
+    def verify(self, frame, query, ref=None):
+        self.calls += 1
+        return Verdict(False, 0.6, "no such thing", 0.01, self.model)
+
+
+def test_a_confident_no_is_not_a_yes(tmp_path):
+    from groundtruthvision_mcp.perception import presence
+    assert presence(Verdict(False, 0.6, "", 0, "m")) == 0.4
+    assert presence(Verdict(False, 0.1, "", 0, "m")) == 0.1
+    assert presence(Verdict(True, 0.8, "", 0, "m")) == 0.8
+    judge = SureNoJudge()
+    found = EvalSearchDetector(judge).detect(Still(scene(tmp_path, None)), "kid with blue pants")
+    assert found == []
+    assert judge.calls == 6          # whole frame + one level of tiles, not 16 looks

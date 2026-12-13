@@ -302,7 +302,7 @@ function setLive(on) {
   $("liveBtn").className = on ? "stop" : "primary";
   $("still").hidden = true;
   clearTimeout(timer);
-  if (on) check();
+  if (on) check(); else if (busy) cancelCheck();
 }
 
 // ---------- live events ----------
@@ -342,7 +342,7 @@ function onEvent(ev) {
   } else if (ev.kind === "done") {
     const gap = lastDone ? ` · ${(ev.ts - lastDone).toFixed(1)} s since last` : "";
     lastDone = ev.ts;
-    showStatus(`#${ev.id} done in ${ev.seconds.toFixed(1)} s`);
+    showStatus(ev.cancelled ? `#${ev.id} stopped: targets changed` : `#${ev.id} done in ${ev.seconds.toFixed(1)} s`);
     $("cadence").textContent = `last check ${ev.seconds.toFixed(1)} s${gap}`;
   }
 }
@@ -371,6 +371,8 @@ function addLine(ev) {
       msg = `${esc(ev.target)} · <b>${ev.confirmed ? "✓ CONFIRMED" : "✗ REJECTED"}</b> score ${(ev.score ?? 0).toFixed(2)}${how}` +
             ` · ${(ev.seconds ?? 0).toFixed(1)} s <span class="why">— ${esc(ev.why)}</span>`;
     }
+  } else if (ev.kind === "cancel") {
+    msg = "stopping the current check (targets changed or live checks stopped)…";
   } else if (ev.kind === "pair") {
     const fits = ev.geometry === null ? "can't tell from the picture, judge decides" :
                  ev.geometry > 0 ? "fits" : "doesn't fit, skipped";
@@ -385,7 +387,7 @@ function addLine(ev) {
     cls = ev.confirmed ? "ok" : "no";
     msg = `${esc(ev.target)} · box at ${Math.round((ev.box[0] + ev.box[2]) * 50)}% across · <b>${ev.confirmed ? "✓" : "✗"}</b> ${(ev.score ?? 0).toFixed(2)} · ${(ev.seconds ?? 0).toFixed(1)} s`;
   } else if (ev.kind === "done") {
-    msg = `done · hover ${ev.seconds.toFixed(1)} s`;
+    msg = ev.cancelled ? `stopped after ${ev.seconds.toFixed(1)} s: targets changed` : `done · hover ${ev.seconds.toFixed(1)} s`;
   } else if (ev.kind === "error") {
     cls = "err"; msg = esc(ev.message);
   }
@@ -543,9 +545,18 @@ setInterval(draw, 1000);             // let old verdicts fade
 let settled = null, typingTimer = null;
 function readTargets() { return $("targets").value.split("\n").map(t => t.trim()).filter(Boolean); }
 function settledTargets() { if (settled === null) settled = readTargets(); return settled; }
-function settle() { clearTimeout(typingTimer); settled = readTargets(); }
+function settle() {
+  clearTimeout(typingTimer);
+  const next = readTargets();
+  const changed = settled !== null && next.join("\n") !== settled.join("\n");
+  settled = next;
+  // a check on the old targets can take minutes with a small local model: stop it
+  if (changed && busy) cancelCheck();
+}
+function cancelCheck() { fetch("/api/cancel", {method: "POST"}).catch(() => {}); }
 $("targets").addEventListener("input", () => { clearTimeout(typingTimer); typingTimer = setTimeout(settle, 1500); });
 $("targets").addEventListener("blur", settle);
+settled = readTargets();
 
 // ---------- wiring ----------
 $("liveBtn").onclick = () => setLive(!live);

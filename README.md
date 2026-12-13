@@ -107,7 +107,7 @@ Landing and emergency stop are never refused.
 
 ```bash
 pip install -r requirements.txt
-python -m pytest -q                 # 59 tests, no drone, network or API key needed
+python -m pytest -q                 # 61 tests, no drone, network or API key needed
 python run.py                       # MCP over stdio
 ```
 

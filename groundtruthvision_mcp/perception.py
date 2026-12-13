@@ -226,6 +226,17 @@ def _parse_verdict(content: str, seconds: float, model: str) -> Verdict:
     return Verdict(_as_bool(d.get("match")), max(0.0, min(1.0, conf)), why, seconds, model)
 
 
+def presence(v) -> float:
+    """How likely the target is there, 0-1, from a verdict.
+
+    Small models use "confidence" two ways: "how sure I am of my answer"
+    (match false, confidence 0.6 = fairly sure it's NOT there) or "how likely
+    it's there". For a "no" both readings agree on the smaller number, so a
+    confident "no" never looks like a "yes" to a search."""
+    c = float(v.confidence)
+    return c if v.match else min(c, 1.0 - c)
+
+
 def _as_bool(v) -> bool:
     """Small models sometimes answer "true"/"yes" as strings."""
     if isinstance(v, str):

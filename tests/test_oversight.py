@@ -166,3 +166,23 @@ def test_verdict_parsing_keeps_what_was_seen():
     v = _parse_verdict('{"seen": "a kid in a light grey t-shirt", "match": "true", '
                        '"confidence": 0.85, "why": "kid and grey shirt both visible"}', 1.0, "m")
     assert v.match is True and v.confidence == 0.85 and "light grey" in v.why
+
+
+def test_changing_targets_stops_a_running_check(tmp_path):
+    """A small local model can take minutes per check; new targets must not wait for it."""
+    b = Bench(tmp_path)
+
+    class SlowJudge:
+        model = "slow"
+        calls = 0
+
+        def verify(self, frame, query, ref=None):
+            SlowJudge.calls += 1
+            if SlowJudge.calls == 2:
+                b.cancel()           # the user typed new targets mid-search
+            return Verdict(False, 0.3, "not here", 0.01, self.model)
+
+    b._verifiers[("slow", "")] = SlowJudge()
+    out = b.check(PHOTO, ["kid with blue pants", "red ball"], "slow", detector="eval")
+    assert out["cancelled"] is True
+    assert out["results"] == [] and SlowJudge.calls == 2

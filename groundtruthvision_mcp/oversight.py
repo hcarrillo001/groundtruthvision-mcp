@@ -58,6 +58,17 @@ class Bench:
         self._det_lock = threading.Lock()  # the detector model is shared by checks and live boxes
         self._listeners: list[queue.Queue] = []
         self._n = 0
+        self._gen = 0                      # bumped by cancel(): a running check stops at its next step
+
+    def cancel(self):
+        """Stop the check that is running (the targets changed, or live checks
+        stopped). It stops before its next evaluator call."""
+        self._gen += 1
+        self.emit("cancel")
+
+    def _alive(self, gen: int):
+        if gen != self._gen:
+            raise _Cancelled()
 
     # -- live events (Server-Sent Events to the page) -----------------------------
     def listen(self) -> queue.Queue:
@@ -114,23 +125,25 @@ class Bench:
                 self._detectors[name] = WholeFrameDetector()
         return self._detectors[name]
 
-    def _searcher(self, kind: str, ver, cid: int, target: str):
+    def _searcher(self, kind: str, ver, cid: int, target: str, gen: int = 0):
         """An eval-search or Smart detector for one target, reporting every step
         to the page: each tile the evaluator looks at, each YOLO box it judges."""
         from .evalsearch import EvalSearchDetector, SmartDetector
         from .mission import CONFIRM_AT
 
         def step(region, v, level):
+            self._alive(gen)
             self.emit("search", id=cid, target=target, box=list(region), level=level,
-                      score=round(v.confidence, 2), match=v.match, why=v.why,
+                      score=round(presence(v), 2), match=v.match, why=v.why,
                       seconds=round(v.seconds, 2))
 
         if kind == "eval":
             return EvalSearchDetector(ver, on_step=step)
 
         def judged(d, v):
+            self._alive(gen)
             self.emit("box_verdict", id=cid, target=target, box=d.box,
-                      detector_confidence=d.confidence, score=round(v.confidence, 2),
+                      detector_confidence=d.confidence, score=round(presence(v), 2),
                       confirmed=bool(v.match and v.confidence >= CONFIRM_AT), why=v.why,
                       seconds=round(v.seconds, 2))
 
@@ -138,6 +151,7 @@ class Bench:
         rel = parse_relation(target)
 
         def pair(s_box, o_box, g):
+            self._alive(gen)
             self.emit("pair", id=cid, target=target, box=list(s_box), reference_box=list(o_box),
                       geometry=g, subject=rel.subject if rel else "",
                       reference=rel.reference if rel else "", relation=rel.words if rel else "")
@@ -197,15 +211,20 @@ class Bench:
         with self._lock:
             self._n += 1
             cid = self._n
+            gen = self._gen
             t_all = time.perf_counter()
             self.emit("frame", id=cid, frame="/frames/" + Path(frame).name,
                       targets=targets, evaluator=evaluator, detector=detector)
             ver = self.verifier(evaluator, model)
             name = getattr(ver, "model", evaluator)
             results = []
+            cancelled = False
             for target in targets:
+                if gen != self._gen:
+                    cancelled = True
+                    break
                 searching = detector in ("eval", "smart")
-                det = self._searcher(detector, ver, cid, target) if searching else self.detector(detector)
+                det = self._searcher(detector, ver, cid, target, gen) if searching else self.detector(detector)
                 t0 = time.perf_counter()
                 try:
                     if searching:
@@ -213,6 +232,9 @@ class Bench:
                     else:
                         with self._det_lock:
                             cands = det.detect(drone, target)
+                except _Cancelled:
+                    cancelled = True
+                    break
                 except Exception as e:      # evaluator down, model missing, YOLO not installed
                     row = {"target": target, "candidates": 0, "confirmed": False, "match": False,
                            "score": 0.0, "why": "", "error": str(e), "seconds": 0.0}
@@ -250,17 +272,17 @@ class Bench:
                         ok = bool(v.match and v.confidence >= CONFIRM_AT)
                         if c.box:
                             b = {"box": c.box, "detector_confidence": c.confidence,
-                                 "confirmed": ok, "score": round(v.confidence, 2), "why": v.why,
+                                 "confirmed": ok, "score": round(presence(v), 2), "why": v.why,
                                  "seconds": round(v.seconds, 2), "crop": frame_for_judge}
                             boxes.append(b)
                             if not judged or c.ref.get("route") not in ("yolo", "relation"):
                                 self.emit("box_verdict", id=cid, target=target, final=True, **b)
-                        if best is None or v.confidence > best[1].confidence:
+                        if best is None or presence(v) > presence(best[1]):
                             best = (c, v)
                     if best:
                         c, v = best
                         row.update(confirmed=bool(v.match and v.confidence >= CONFIRM_AT),
-                                   match=v.match, score=round(v.confidence, 2), why=v.why,
+                                   match=v.match, score=round(presence(v), 2), why=v.why,
                                    seconds=round(det_s if searching else
                                                  (sum(b["seconds"] for b in boxes) or v.seconds), 2),
                                    model=v.model,
@@ -270,15 +292,22 @@ class Bench:
                             row["boxes"] = boxes
                 self.emit("verdict", id=cid, **row)
                 results.append(row)
-            self.emit("done", id=cid, seconds=round(time.perf_counter() - t_all, 2))
+            self.emit("done", id=cid, seconds=round(time.perf_counter() - t_all, 2),
+                      cancelled=cancelled)
         rec = {"id": cid, "t": time.strftime("%Y-%m-%dT%H:%M:%S"), "frame": frame,
-               "evaluator": evaluator, "model": model, "detector": detector, "results": results}
+               "evaluator": evaluator, "model": model, "detector": detector, "results": results,
+               "cancelled": cancelled}
         with open(self.out / "checks.jsonl", "a") as f:
             f.write(json.dumps(rec) + "\n")
         return rec
 
 
 from .perception import crop_frame as crop  # noqa: E402  (kept for callers)
+from .perception import presence  # noqa: E402
+
+
+class _Cancelled(Exception):
+    """The check was cancelled (new targets, or live checks stopped)."""
 
 
 class _Locked:
@@ -350,6 +379,9 @@ def _handler(bench: Bench):
                 bench.unlisten(q)
 
         def do_POST(self):
+            if self.path == "/api/cancel":
+                bench.cancel()
+                return self._json(200, {"ok": True})
             if self.path not in ("/api/check", "/api/boxes"):
                 return self._json(404, {"error": "not found"})
             try:

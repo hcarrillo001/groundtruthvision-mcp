@@ -24,7 +24,7 @@ from __future__ import annotations
 import time
 from typing import Callable, List, Optional
 
-from .perception import Detection, crop_frame, object_noun
+from .perception import Detection, crop_frame, object_noun, presence
 
 FULL = (0.0, 0.0, 1.0, 1.0)
 
@@ -80,27 +80,27 @@ class EvalSearchDetector:
         while level < self.depth:
             found = [(r, *self._ask(frame, r, query, level + 1))
                      for r in tiles(region, self.tile_size)]
-            r, v, img = max(found, key=lambda f: f[1].confidence)
-            if best_v.confidence >= self.present_at:
+            r, v, img = max(found, key=lambda f: presence(f[1]))
+            if presence(best_v) >= self.present_at:
                 # tracking a target we've seen: stop once the tiles cut it
-                if v.confidence < self.present_at or v.confidence < best_v.confidence - self.give_up:
+                if presence(v) < self.present_at or presence(v) < presence(best_v) - self.give_up:
                     break
-            elif not self._rising(best_v.confidence, v.confidence):
+            elif not self._rising(presence(best_v), presence(v)):
                 break                  # not seen, and looking closer doesn't help: absent
             region, best_v, best_img, accepted = r, v, img, found
             level += 1
-        if best_v.confidence < self.present_at:
+        if presence(best_v) < self.present_at:
             return []
         # one tile can cut the target and still pass; every tile at the final
         # level that scored as well covers the rest of it
         hits = [r for r, v, _ in accepted
-                if v.confidence >= max(self.present_at, best_v.confidence - self.give_up)]
+                if presence(v) >= max(self.present_at, presence(best_v) - self.give_up)]
         if len(hits) > 1:
             region = (min(h[0] for h in hits), min(h[1] for h in hits),
                       max(h[2] for h in hits), max(h[3] for h in hits))
         x0, y0, x1, y1 = region
         angle = ((x0 + x1) / 2 - 0.5) * 82.0
-        return [Detection(object_noun(query), round(best_v.confidence, 2), round(angle, 1),
+        return [Detection(object_noun(query), round(presence(best_v), 2), round(angle, 1),
                           _distance(region, query), best_img,
                           ref={"query": query, "verdict": best_v, "calls": self.calls,
                                "seconds": round(time.perf_counter() - t0, 2)},

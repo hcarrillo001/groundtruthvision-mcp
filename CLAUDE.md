@@ -35,7 +35,7 @@ better evidenced, or proposals cheaper.
 
 ```bash
 pip install -r requirements.txt
-python -m pytest -q        # 59 tests, no network or keys needed
+python -m pytest -q        # 61 tests, no network or keys needed
 python run.py              # MCP over stdio
 ```
 
@@ -56,7 +56,7 @@ The full list is in the `server.py` docstring and the README.
 
 Done:
 - Simulator end to end: scan, verify, approach, report, flight logs.
-- Camera mode: webcam / video / photo folder with `WholeFrameDetector` or YOLO. Folder and video are covered by tests (59 pass); the webcam itself and YOLO on real frames still need a run on the laptop.
+- Camera mode: webcam / video / photo folder with `WholeFrameDetector` or YOLO. Folder and video are covered by tests (61 pass); the webcam itself and YOLO on real frames still need a run on the laptop.
 - retriEVAL integration (candidate checks, `check_claim`, `report_mission`).
 - Tello driver and YOLO-World detector written but never run.
 
