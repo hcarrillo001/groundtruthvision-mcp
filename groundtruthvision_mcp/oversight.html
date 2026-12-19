@@ -175,6 +175,11 @@
             padding: 2px 8px; font: 11px/1.5 var(--mono); }
   .status { left: 18px; max-width: 70%; }
   .feedInfo { right: 18px; color: var(--muted); letter-spacing: .06em; }
+  /* a tiny dot for something the detector noticed but nobody asked about;
+     its name only shows up when you point at it */
+  .spotTip { position: absolute; background: rgba(6,8,11,.9); color: var(--ink); padding: 2px 7px;
+             font: 11px/1.5 var(--mono); border-left: 2px solid var(--dim); pointer-events: none;
+             transform: translate(-50%, -130%); white-space: nowrap; z-index: 5; }
 
   /* ---------- scoreboard (under the feed) ---------- */
   .scorePanel { flex: 0 0 auto; max-height: 34%; overflow-y: auto; }
@@ -301,7 +306,7 @@ black backpack</textarea>
   <!-- centre: the camera feed with its overlays, and the scoreboard under it -->
   <div class="col">
     <section class="panel feedPanel">
-      <div class="stage">
+      <div class="stage" id="stage">
         <video id="video" autoplay playsinline muted></video>
         <img id="still" alt="" hidden>
         <canvas id="overlay"></canvas>
@@ -311,6 +316,7 @@ black backpack</textarea>
         <div class="chips" id="chips"></div>
         <div class="status" id="status" hidden></div>
         <div class="feedInfo" id="feedInfo">NO SIGNAL</div>
+        <div class="spotTip" id="spotTip" hidden></div>
       </div>
     </section>
     <section class="panel scorePanel">
@@ -622,6 +628,7 @@ function score(ev) {
 // tracks: boxes from the detector, matched frame to frame by overlap so a box
 // keeps the verdict the evaluator gave it while it moves.
 let boxesOn = false, tracks = [], boxErrShown = false, searchTiles = [], refBoxes = [];
+let quietSpots = [];   // {x, y, r, label} in on-screen pixels for the dots nobody locked onto
 const VERDICT_TTL = 20000;           // ms a verdict stays on a box without a new check
 function iou(a, b) {
   const x0 = Math.max(a[0], b[0]), y0 = Math.max(a[1], b[1]);
@@ -711,16 +718,16 @@ function draw() {
     g.fillStyle = color; g.fillRect(x, y, 2, 16);
     g.fillText(text, x + 8, y + 8.5);
   };
-  // a quiet little tag for something the detector noticed but nobody asked about:
-  // no brackets, no box, just a small dim label so the picture doesn't disappear
-  // under everything the detector can see.
-  const quietTag = (text, x, y) => {
-    const f0 = g.font; g.font = '9px ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace';
-    const tw = g.measureText(text).width + 8;
-    x = Math.max(0, Math.min(x, W - tw)); y = Math.max(0, Math.min(y, H - 13));
-    g.fillStyle = "rgba(6,8,11,.55)"; g.fillRect(x, y, tw, 13);
-    g.fillStyle = "#6b7684"; g.fillText(text, x + 4, y + 7);
-    g.font = f0;
+  // a quiet little dot for something the detector noticed but nobody asked about:
+  // no box, no brackets, no text on screen — just a small dim marker at its centre.
+  // Hovering it shows what it is (see the mousemove handler below).
+  quietSpots = [];
+  const quietDot = (cx, cy, label) => {
+    g.beginPath(); g.arc(cx, cy, 3, 0, Math.PI * 2);
+    g.fillStyle = "#6b7684"; g.fill();
+    g.beginPath(); g.arc(cx, cy, 6, 0, Math.PI * 2);
+    g.strokeStyle = "rgba(107,118,132,.6)"; g.lineWidth = 1; g.stroke();
+    quietSpots.push({x: cx, y: cy, r: 9, label});
   };
   // the evaluator's search: every tile it looked at, newest brightest
   searchTiles.forEach((t, i) => {
@@ -747,7 +754,7 @@ function draw() {
   for (const t of tracks) {
     const [x, y, w, h] = px(t.box);
     if (!(t.targets && t.targets.length)) {
-      quietTag(t.label, x + 2, y + 2);
+      quietDot(x + w / 2, y + h / 2, t.label);
       continue;
     }
     const L = labelFor(t), c = colors[L.cls], judged = L.cls === "ok" || L.cls === "no";
@@ -871,6 +878,21 @@ $("boxesOn").onchange = () => {
   if (boxesOn) { $("error").textContent = ""; boxLoop(); }
   else { tracks = tracks.filter(t => t.fromCheck); $("boxInfo").textContent = ""; draw(); }
 };
+// name a quiet dot only while the pointer is right on it. The canvas itself has
+// pointer-events: none (so clicks pass through to the feed), so this listens on
+// the stage around it instead; the canvas fills the stage, so the coordinates
+// still line up with what draw() computed.
+$("stage").addEventListener("mousemove", (e) => {
+  const r = $("overlay").getBoundingClientRect();
+  const x = e.clientX - r.left, y = e.clientY - r.top;
+  const hit = quietSpots.find(s => (s.x - x) ** 2 + (s.y - y) ** 2 <= s.r * s.r);
+  const tip = $("spotTip");
+  if (hit) {
+    tip.textContent = hit.label; tip.style.left = hit.x + "px"; tip.style.top = (hit.y - 6) + "px";
+    tip.hidden = false;
+  } else tip.hidden = true;
+});
+$("stage").addEventListener("mouseleave", () => { $("spotTip").hidden = true; });
 $("detector").addEventListener("change", syncBoxes);
 window.addEventListener("resize", draw);
 setInterval(draw, 1000);             // let old verdicts fade
