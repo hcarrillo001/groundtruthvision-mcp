@@ -711,6 +711,17 @@ function draw() {
     g.fillStyle = color; g.fillRect(x, y, 2, 16);
     g.fillText(text, x + 8, y + 8.5);
   };
+  // a quiet little tag for something the detector noticed but nobody asked about:
+  // no brackets, no box, just a small dim label so the picture doesn't disappear
+  // under everything the detector can see.
+  const quietTag = (text, x, y) => {
+    const f0 = g.font; g.font = '9px ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace';
+    const tw = g.measureText(text).width + 8;
+    x = Math.max(0, Math.min(x, W - tw)); y = Math.max(0, Math.min(y, H - 13));
+    g.fillStyle = "rgba(6,8,11,.55)"; g.fillRect(x, y, tw, 13);
+    g.fillStyle = "#6b7684"; g.fillText(text, x + 4, y + 7);
+    g.font = f0;
+  };
   // the evaluator's search: every tile it looked at, newest brightest
   searchTiles.forEach((t, i) => {
     const [x, y, w, h] = px(t.box), fresh = i >= searchTiles.length - 5;
@@ -729,9 +740,16 @@ function draw() {
     g.setLineDash([8, 5]); g.strokeRect(x, y, w, h); g.setLineDash([]);
     tag("REF · " + r.label.toUpperCase(), x, y + h - 16, colors.ref);
   }
-  // tracked boxes: a faint outline, bright corner brackets, and a label above
+  // tracked boxes: a faint outline, bright corner brackets, and a label above.
+  // Only our actual targets get that full lock-on treatment; everything else the
+  // detector noticed gets a small quiet label and nothing more, so the picture
+  // doesn't disappear under boxes for things nobody asked about.
   for (const t of tracks) {
     const [x, y, w, h] = px(t.box);
+    if (!(t.targets && t.targets.length)) {
+      quietTag(t.label, x + 2, y + 2);
+      continue;
+    }
     const L = labelFor(t), c = colors[L.cls], judged = L.cls === "ok" || L.cls === "no";
     if (L.cls === "ok") { g.globalAlpha = 0.07; g.fillStyle = c; g.fillRect(x, y, w, h); }
     g.strokeStyle = c;
